@@ -1,0 +1,79 @@
+const userModel = require('../../models/userModel');
+const subscriptionModel = require('../../models/subscriptionModel');
+const { SUBSCRIPTION_PLANS } = require('../../models/seedData');
+const { success, error } = require('../../utils/response');
+
+async function getPlans(_req, res) {
+  return success(res, { plans: SUBSCRIPTION_PLANS });
+}
+
+async function getStatus(req, res, next) {
+  try {
+    const activeSub = await subscriptionModel.findActiveByUser(req.user.id);
+    return success(res, {
+      is_pro: Boolean(req.user.is_pro || activeSub),
+      subscription: activeSub,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function startFreeTrial(req, res, next) {
+  try {
+    const existing = await subscriptionModel.findActiveByUser(req.user.id);
+    if (existing) {
+      return error(res, 'You already have an active subscription or trial', 409);
+    }
+
+    const plan = SUBSCRIPTION_PLANS.find((p) => p.code === 'pro_yearly') || SUBSCRIPTION_PLANS[0];
+    const endsAt = new Date(Date.now() + plan.trial_days * 24 * 60 * 60 * 1000);
+
+    const subscription = await subscriptionModel.create({
+      userId: req.user.id,
+      planCode: plan.code,
+      planName: `${plan.name} (Free Trial)`,
+      priceInr: 0,
+      status: 'trial',
+      endsAt,
+    });
+
+    await userModel.update(req.user.id, {
+      is_pro: true,
+      trial_ends_at: endsAt.toISOString(),
+    });
+
+    return success(res, { subscription }, 'Free trial started', 201);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function subscribe(req, res, next) {
+  try {
+    const { plan_code = 'pro_yearly' } = req.body;
+    const plan = SUBSCRIPTION_PLANS.find((p) => p.code === plan_code);
+    if (!plan) {
+      return error(res, 'Invalid subscription plan', 400);
+    }
+
+    const days = plan.interval === 'year' ? 365 : 30;
+    const endsAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+
+    const subscription = await subscriptionModel.create({
+      userId: req.user.id,
+      planCode: plan.code,
+      planName: plan.name,
+      priceInr: plan.price_inr,
+      status: 'active',
+      endsAt,
+    });
+
+    await userModel.update(req.user.id, { is_pro: true });
+    return success(res, { subscription }, 'Subscribed to ColourPop Pro', 201);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+module.exports = { getPlans, getStatus, startFreeTrial, subscribe };
