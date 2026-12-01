@@ -29,13 +29,26 @@ async function initDb() {
     );
   }
 
+  // Backfill slug for any pre-existing categories
+  const { rows: existingCats } = await pool.query('SELECT id, name, slug FROM categories');
+  for (const row of existingCats) {
+    if (!row.slug) {
+      const slug = row.name.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+      await pool.query('UPDATE categories SET slug = $1 WHERE id = $2', [slug, row.id]);
+    }
+  }
+
   for (const cat of seed.categories) {
-    await pool.query(
-      `INSERT INTO categories (name, slug, display_order, is_active)
-       VALUES ($1, $2, $3, $4)
-       ON CONFLICT (slug) DO NOTHING`,
-      [cat.name, cat.slug, cat.display_order, cat.is_active]
+    const exists = existingCats.some(
+      (c) => c.slug === cat.slug || c.name.toLowerCase() === cat.name.toLowerCase()
     );
+    if (!exists) {
+      await pool.query(
+        `INSERT INTO categories (name, slug, display_order, is_active)
+         VALUES ($1, $2, $3, $4)`,
+        [cat.name, cat.slug, cat.display_order, cat.is_active]
+      );
+    }
   }
 
   const { rows: existingDrawings } = await pool.query('SELECT COUNT(*)::int AS count FROM drawings');

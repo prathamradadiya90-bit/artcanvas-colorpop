@@ -39,15 +39,24 @@ async function initConnection() {
     return activeMode;
   }
 
+  const useSsl =
+    process.env.DB_SSL === 'true' ||
+    (env.db.connectionString && env.db.connectionString.includes('sslmode=require'));
+
   const poolConfig = env.db.connectionString
-    ? { connectionString: env.db.connectionString }
+    ? {
+        connectionString: env.db.connectionString,
+        ...(useSsl ? { ssl: { rejectUnauthorized: false } } : {}),
+        connectionTimeoutMillis: 10000,
+      }
     : {
         host: env.db.host,
         port: env.db.port,
         database: env.db.database,
         user: env.db.user,
         password: env.db.password,
-        connectionTimeoutMillis: 2500,
+        ...(useSsl ? { ssl: { rejectUnauthorized: false } } : {}),
+        connectionTimeoutMillis: 5000,
       };
 
   pool = new Pool(poolConfig);
