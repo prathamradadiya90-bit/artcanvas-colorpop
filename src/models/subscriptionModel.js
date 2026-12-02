@@ -69,4 +69,16 @@ async function countActive() {
     ).length;
 }
 
-module.exports = { findActiveByUser, create, countActive };
+async function hasUsedTrial(userId) {
+  const numUserId = Number(userId);
+  if (db.getMode() === 'postgres') {
+    const { rows } = await db.getPool().query(
+      `SELECT 1 FROM subscriptions WHERE user_id = $1 AND status = 'trial' LIMIT 1`,
+      [numUserId]
+    );
+    return rows.length > 0;
+  }
+  return db.getJsonStore().subscriptions.some((s) => s.user_id === numUserId && s.status === 'trial');
+}
+
+module.exports = { findActiveByUser, hasUsedTrial, create, countActive };

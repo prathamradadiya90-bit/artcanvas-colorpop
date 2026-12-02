@@ -1,4 +1,5 @@
 const db = require('../config/db');
+const { HttpError, parsePositiveInt } = require('../utils/params');
 
 function toSlug(name) {
   return name
@@ -23,7 +24,7 @@ async function findAll({ includeInactive = false } = {}) {
 }
 
 async function findById(id) {
-  const numId = Number(id);
+  const numId = parsePositiveInt(id, 'category_id');
   if (db.getMode() === 'postgres') {
     const { rows } = await db.getPool().query('SELECT * FROM categories WHERE id = $1', [numId]);
     return rows[0] || null;
@@ -34,6 +35,12 @@ async function findById(id) {
 async function create({ name, display_order = 0, is_active = true }) {
   const slug = toSlug(name);
   if (db.getMode() === 'postgres') {
+    const existing = await db
+      .getPool()
+      .query('SELECT id FROM categories WHERE slug = $1 OR LOWER(name) = LOWER($2)', [slug, name.trim()]);
+    if (existing.rowCount > 0) {
+      throw new HttpError(409, 'Category with this name or slug already exists');
+    }
     const { rows } = await db.getPool().query(
       `INSERT INTO categories (name, slug, display_order, is_active)
        VALUES ($1, $2, $3, $4) RETURNING *`,
@@ -42,6 +49,9 @@ async function create({ name, display_order = 0, is_active = true }) {
     return rows[0];
   }
   const store = db.getJsonStore();
+  if (store.categories.some((c) => c.slug === slug || c.name.toLowerCase() === name.trim().toLowerCase())) {
+    throw new HttpError(409, 'Category with this name or slug already exists');
+  }
   store.counters.categories += 1;
   const cat = {
     id: store.counters.categories,
@@ -57,7 +67,7 @@ async function create({ name, display_order = 0, is_active = true }) {
 }
 
 async function update(id, fields) {
-  const numId = Number(id);
+  const numId = parsePositiveInt(id, 'category_id');
   if (db.getMode() === 'postgres') {
     const sets = [];
     const values = [];
@@ -99,7 +109,7 @@ async function update(id, fields) {
 }
 
 async function remove(id) {
-  const numId = Number(id);
+  const numId = parsePositiveInt(id, 'category_id');
   if (db.getMode() === 'postgres') {
     const { rowCount } = await db.getPool().query('DELETE FROM categories WHERE id = $1', [numId]);
     return rowCount > 0;

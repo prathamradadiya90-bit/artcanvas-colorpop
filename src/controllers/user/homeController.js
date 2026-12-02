@@ -1,5 +1,6 @@
 const categoryModel = require('../../models/categoryModel');
 const drawingModel = require('../../models/drawingModel');
+const { formatDrawingForUser } = require('./drawingController');
 const { SUBSCRIPTION_PLANS } = require('../../models/seedData');
 const { success } = require('../../utils/response');
 
@@ -18,10 +19,7 @@ async function getHomeFeed(req, res, next) {
       const catDrawings = drawings
         .filter((d) => d.category_id === cat.id)
         .slice(0, limitPerCategory)
-        .map((d) => ({
-          ...d,
-          is_locked: Boolean(d.is_pro && !isProUser),
-        }));
+        .map((d) => formatDrawingForUser(d, isProUser));
 
       return {
         id: cat.id,

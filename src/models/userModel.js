@@ -100,4 +100,32 @@ async function countAll() {
   return db.getJsonStore().users.length;
 }
 
-module.exports = { sanitizeUser, findByEmail, findById, create, update, countAll };
+async function getProfileCounts(userId) {
+  const numUserId = Number(userId);
+  if (db.getMode() === 'postgres') {
+    const { rows } = await db.getPool().query(
+      `SELECT
+         (SELECT COUNT(*)::int FROM posts WHERE user_id = $1) AS posts_count,
+         (SELECT COUNT(*)::int FROM user_library WHERE user_id = $1) AS drawings_count,
+         (SELECT COUNT(*)::int FROM favorites WHERE user_id = $1) AS favorites_count,
+         (SELECT COALESCE(SUM(like_count), 0)::int FROM posts WHERE user_id = $1) AS likes_count`,
+      [numUserId]
+    );
+    return rows[0];
+  }
+
+  const store = db.getJsonStore();
+  const posts = (store.posts || []).filter((p) => p.user_id === numUserId);
+  const drawingsCount = (store.user_library || []).filter((l) => l.user_id === numUserId).length;
+  const favoritesCount = (store.favorites || []).filter((f) => f.user_id === numUserId).length;
+  const likesCount = posts.reduce((sum, p) => sum + (p.like_count || 0), 0);
+
+  return {
+    posts_count: posts.length,
+    drawings_count: drawingsCount,
+    favorites_count: favoritesCount,
+    likes_count: likesCount,
+  };
+}
+
+module.exports = { sanitizeUser, findByEmail, findById, create, update, countAll, getProfileCounts };

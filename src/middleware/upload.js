@@ -15,7 +15,9 @@ const upload = multer({
     if (ALLOWED_MIME_TYPES.has(file.mimetype)) {
       return cb(null, true);
     }
-    return cb(new Error('Only PNG, JPEG, WEBP, or SVG images are allowed'));
+    const err = new Error('Only PNG, JPEG, WEBP, or SVG images are allowed');
+    err.statusCode = 400;
+    return cb(err);
   },
 });
 

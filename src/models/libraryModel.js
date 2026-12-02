@@ -1,4 +1,5 @@
 const db = require('../config/db');
+const { parsePositiveInt } = require('../utils/params');
 
 async function findByUser(userId) {
   const numUserId = Number(userId);
@@ -32,21 +33,6 @@ async function findByUser(userId) {
         category_name: c ? c.name : null,
       };
     });
-}
-
-async function findOne(id, userId) {
-  const numId = Number(id);
-  const numUserId = Number(userId);
-  if (db.getMode() === 'postgres') {
-    const { rows } = await db.getPool().query(
-      'SELECT * FROM user_library WHERE id = $1 AND user_id = $2',
-      [numId, numUserId]
-    );
-    return rows[0] || null;
-  }
-  return (
-    db.getJsonStore().user_library.find((e) => e.id === numId && e.user_id === numUserId) || null
-  );
 }
 
 async function upsert({ userId, drawingId, coloredImageUrl, fillData = {}, isCompleted = false }) {
@@ -99,7 +85,7 @@ async function upsert({ userId, drawingId, coloredImageUrl, fillData = {}, isCom
 }
 
 async function remove(id, userId) {
-  const numId = Number(id);
+  const numId = parsePositiveInt(id, 'library_id');
   const numUserId = Number(userId);
   if (db.getMode() === 'postgres') {
     const { rowCount } = await db.getPool().query(
@@ -116,4 +102,4 @@ async function remove(id, userId) {
   return true;
 }
 
-module.exports = { findByUser, findOne, upsert, remove };
+module.exports = { findByUser, upsert, remove };

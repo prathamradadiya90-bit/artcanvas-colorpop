@@ -2,8 +2,13 @@ const userModel = require('../../models/userModel');
 const { uploadFile } = require('../../utils/storage');
 const { success, error } = require('../../utils/response');
 
-async function getProfile(req, res) {
-  return success(res, { user: req.user });
+async function getProfile(req, res, next) {
+  try {
+    const counts = await userModel.getProfileCounts(req.user.id);
+    return success(res, { user: req.user, counts });
+  } catch (err) {
+    return next(err);
+  }
 }
 
 async function updateProfile(req, res, next) {

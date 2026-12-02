@@ -8,7 +8,9 @@ function notFound(req, res) {
 function errorHandler(err, _req, res, _next) {
   logger.error(err);
   const status = err.statusCode || (err.name === 'MulterError' ? 400 : 500);
-  return error(res, err.message || 'Internal server error', status);
+  const isProd = process.env.NODE_ENV === 'production';
+  const message = status >= 500 && isProd ? 'Internal server error' : err.message || 'Internal server error';
+  return error(res, message, status);
 }
 
 module.exports = { notFound, errorHandler };

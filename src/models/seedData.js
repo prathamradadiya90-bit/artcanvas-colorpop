@@ -33,6 +33,9 @@ function createSeedState() {
       drawings: 9,
       user_library: 0,
       subscriptions: 0,
+      posts: 0,
+      post_likes: 0,
+      favorites: 0,
     },
     users: [
       {
@@ -186,6 +189,9 @@ function createSeedState() {
     ],
     user_library: [],
     subscriptions: [],
+    posts: [],
+    post_likes: [],
+    favorites: [],
   };
 }
 

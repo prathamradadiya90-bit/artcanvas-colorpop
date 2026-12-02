@@ -1,4 +1,5 @@
 const db = require('../config/db');
+const { parsePositiveInt, parsePagination } = require('../utils/params');
 
 function enrichDrawing(drawing, categories) {
   const cat = categories.find((c) => c.id === drawing.category_id);
@@ -10,6 +11,9 @@ function enrichDrawing(drawing, categories) {
 }
 
 async function findAll({ categoryId, search, isPro, sort = 'latest', limit = 50, offset = 0, includeInactive = false } = {}) {
+  const safePagination = parsePagination({ limit, offset }, { defaultLimit: 50, maxLimit: 200 });
+  const safeCategoryId = categoryId !== undefined && categoryId !== '' ? parsePositiveInt(categoryId, 'category_id') : null;
+
   if (db.getMode() === 'postgres') {
     const conditions = [];
     const values = [];
@@ -18,9 +22,9 @@ async function findAll({ categoryId, search, isPro, sort = 'latest', limit = 50,
     if (!includeInactive) {
       conditions.push('d.is_active = true');
     }
-    if (categoryId) {
+    if (safeCategoryId) {
       conditions.push(`d.category_id = $${idx++}`);
-      values.push(Number(categoryId));
+      values.push(safeCategoryId);
     }
     if (search) {
       conditions.push(`LOWER(d.title) LIKE $${idx++}`);
@@ -37,9 +41,9 @@ async function findAll({ categoryId, search, isPro, sort = 'latest', limit = 50,
         ? 'ORDER BY d.likes_count DESC, d.views_count DESC'
         : 'ORDER BY d.created_at DESC, d.id DESC';
 
-    values.push(Number(limit));
+    values.push(safePagination.limit);
     const limitIdx = idx++;
-    values.push(Number(offset));
+    values.push(safePagination.offset);
     const offsetIdx = idx++;
 
     const { rows } = await db.getPool().query(
@@ -56,8 +60,8 @@ async function findAll({ categoryId, search, isPro, sort = 'latest', limit = 50,
 
   const store = db.getJsonStore();
   let items = store.drawings.filter((d) => includeInactive || d.is_active);
-  if (categoryId) {
-    items = items.filter((d) => d.category_id === Number(categoryId));
+  if (safeCategoryId) {
+    items = items.filter((d) => d.category_id === safeCategoryId);
   }
   if (search) {
     const q = search.trim().toLowerCase();
@@ -75,12 +79,12 @@ async function findAll({ categoryId, search, isPro, sort = 'latest', limit = 50,
   });
 
   return items
-    .slice(Number(offset), Number(offset) + Number(limit))
+    .slice(safePagination.offset, safePagination.offset + safePagination.limit)
     .map((d) => enrichDrawing(d, store.categories));
 }
 
 async function findById(id) {
-  const numId = Number(id);
+  const numId = parsePositiveInt(id, 'drawing_id');
   if (db.getMode() === 'postgres') {
     const { rows } = await db.getPool().query(
       `SELECT d.*, c.name AS category_name, c.slug AS category_slug
@@ -141,7 +145,7 @@ async function create({ title, category_id, line_art_url, reference_image_url, t
 }
 
 async function update(id, fields) {
-  const numId = Number(id);
+  const numId = parsePositiveInt(id, 'drawing_id');
   if (db.getMode() === 'postgres') {
     const allowed = ['title', 'category_id', 'line_art_url', 'reference_image_url', 'thumbnail_url', 'is_pro', 'is_active'];
     const sets = [];
@@ -177,7 +181,7 @@ async function update(id, fields) {
 }
 
 async function remove(id) {
-  const numId = Number(id);
+  const numId = parsePositiveInt(id, 'drawing_id');
   if (db.getMode() === 'postgres') {
     const { rowCount } = await db.getPool().query('DELETE FROM drawings WHERE id = $1', [numId]);
     return rowCount > 0;

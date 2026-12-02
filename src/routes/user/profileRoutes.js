@@ -7,6 +7,7 @@ const router = express.Router();
 
 router.use(authenticate);
 router.get('/', profileController.getProfile);
+router.put('/', upload.single('avatar'), profileController.updateProfile);
 router.patch('/', upload.single('avatar'), profileController.updateProfile);
 
 module.exports = router;

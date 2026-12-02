@@ -22,8 +22,8 @@ async function listDrawings(req, res, next) {
 async function createDrawing(req, res, next) {
   try {
     const { title, category_id, is_pro } = req.body;
-    if (!title || !category_id) {
-      return error(res, 'title and category_id are required', 422);
+    if (!title || typeof title !== 'string' || !title.trim() || !category_id) {
+      return error(res, 'Non-empty title and category_id are required', 422);
     }
 
     const category = await categoryModel.findById(category_id);
@@ -81,8 +81,19 @@ async function updateDrawing(req, res, next) {
     const files = req.files || {};
     const fields = {};
 
-    if (req.body.title !== undefined) fields.title = req.body.title;
-    if (req.body.category_id !== undefined) fields.category_id = Number(req.body.category_id);
+    if (req.body.title !== undefined) {
+      if (typeof req.body.title !== 'string' || !req.body.title.trim()) {
+        return error(res, 'title cannot be empty', 422);
+      }
+      fields.title = req.body.title;
+    }
+    if (req.body.category_id !== undefined) {
+      const cat = await categoryModel.findById(req.body.category_id);
+      if (!cat) {
+        return error(res, 'Category not found', 404);
+      }
+      fields.category_id = cat.id;
+    }
     if (req.body.is_pro !== undefined) fields.is_pro = req.body.is_pro === true || req.body.is_pro === 'true';
     if (req.body.is_active !== undefined) fields.is_active = req.body.is_active === true || req.body.is_active === 'true';
 

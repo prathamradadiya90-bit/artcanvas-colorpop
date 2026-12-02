@@ -10,8 +10,12 @@ async function getPlans(_req, res) {
 async function getStatus(req, res, next) {
   try {
     const activeSub = await subscriptionModel.findActiveByUser(req.user.id);
+    const hasActiveSub = Boolean(activeSub);
+    if (req.user.is_pro !== hasActiveSub && req.user.role !== 'admin') {
+      await userModel.update(req.user.id, { is_pro: hasActiveSub });
+    }
     return success(res, {
-      is_pro: Boolean(req.user.is_pro || activeSub),
+      is_pro: req.user.role === 'admin' ? true : hasActiveSub,
       subscription: activeSub,
     });
   } catch (err) {
@@ -21,9 +25,15 @@ async function getStatus(req, res, next) {
 
 async function startFreeTrial(req, res, next) {
   try {
-    const existing = await subscriptionModel.findActiveByUser(req.user.id);
+    const [existing, usedTrial] = await Promise.all([
+      subscriptionModel.findActiveByUser(req.user.id),
+      subscriptionModel.hasUsedTrial(req.user.id),
+    ]);
     if (existing) {
       return error(res, 'You already have an active subscription or trial', 409);
+    }
+    if (usedTrial) {
+      return error(res, 'Free trial has already been used for this account', 409);
     }
 
     const plan = SUBSCRIPTION_PLANS.find((p) => p.code === 'pro_yearly') || SUBSCRIPTION_PLANS[0];

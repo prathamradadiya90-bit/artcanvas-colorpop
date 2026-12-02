@@ -5,6 +5,8 @@ const drawingRoutes = require('./drawingRoutes');
 const libraryRoutes = require('./libraryRoutes');
 const profileRoutes = require('./profileRoutes');
 const subscriptionRoutes = require('./subscriptionRoutes');
+const postRoutes = require('./postRoutes');
+const favoriteRoutes = require('./favoriteRoutes');
 
 const router = express.Router();
 
@@ -14,5 +16,7 @@ router.use('/drawings', drawingRoutes);
 router.use('/library', libraryRoutes);
 router.use('/profile', profileRoutes);
 router.use('/subscription', subscriptionRoutes);
+router.use('/posts', postRoutes);
+router.use('/favorites', favoriteRoutes);
 
 module.exports = router;

@@ -2,9 +2,30 @@ const categoryModel = require('../../models/categoryModel');
 const drawingModel = require('../../models/drawingModel');
 const { success, error } = require('../../utils/response');
 
-async function listCategories(_req, res, next) {
+function formatDrawingForUser(drawing, isProUser) {
+  const isLocked = Boolean(drawing.is_pro && !isProUser);
+  if (isLocked) {
+    return {
+      ...drawing,
+      line_art_url: null,
+      reference_image_url: null,
+      is_locked: true,
+    };
+  }
+  return {
+    ...drawing,
+    is_locked: false,
+  };
+}
+
+async function listCategories(req, res, next) {
   try {
     const categories = await categoryModel.findAll();
+    if (req.query.fields === 'minimal') {
+      return success(res, {
+        categories: categories.map((c) => ({ id: c.id, name: c.name })),
+      });
+    }
     return success(res, { categories });
   } catch (err) {
     return next(err);
@@ -26,10 +47,7 @@ async function listDrawings(req, res, next) {
       offset,
     });
 
-    const data = drawings.map((d) => ({
-      ...d,
-      is_locked: Boolean(d.is_pro && !isProUser),
-    }));
+    const data = drawings.map((d) => formatDrawingForUser(d, isProUser));
 
     return success(res, { drawings: data });
   } catch (err) {
@@ -43,10 +61,7 @@ async function getTrending(req, res, next) {
     const isProUser = Boolean(req.user && req.user.is_pro);
     const drawings = await drawingModel.findAll({ sort: 'trending', limit });
 
-    const data = drawings.map((d) => ({
-      ...d,
-      is_locked: Boolean(d.is_pro && !isProUser),
-    }));
+    const data = drawings.map((d) => formatDrawingForUser(d, isProUser));
 
     return success(res, { drawings: data });
   } catch (err) {
@@ -65,15 +80,14 @@ async function getDrawingById(req, res, next) {
     const isProUser = Boolean(req.user && req.user.is_pro);
 
     return success(res, {
-      drawing: {
-        ...drawing,
-        views_count: drawing.views_count + 1,
-        is_locked: Boolean(drawing.is_pro && !isProUser),
-      },
+      drawing: formatDrawingForUser(
+        { ...drawing, views_count: drawing.views_count + 1 },
+        isProUser
+      ),
     });
   } catch (err) {
     return next(err);
   }
 }
 
-module.exports = { listCategories, listDrawings, getTrending, getDrawingById };
+module.exports = { listCategories, listDrawings, getTrending, getDrawingById, formatDrawingForUser };

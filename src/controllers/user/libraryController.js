@@ -20,8 +20,12 @@ async function saveToLibrary(req, res, next) {
     }
 
     const drawing = await drawingModel.findById(drawing_id);
-    if (!drawing) {
+    if (!drawing || !drawing.is_active) {
       return error(res, 'Drawing not found', 404);
+    }
+
+    if (drawing.is_pro && !req.user.is_pro) {
+      return error(res, 'ColourPop Pro subscription required for this drawing', 403);
     }
 
     let uploadedUrl = colored_image_url || null;
@@ -31,7 +35,11 @@ async function saveToLibrary(req, res, next) {
 
     let parsedFillData = {};
     if (fill_data) {
-      parsedFillData = typeof fill_data === 'string' ? JSON.parse(fill_data) : fill_data;
+      try {
+        parsedFillData = typeof fill_data === 'string' ? JSON.parse(fill_data) : fill_data;
+      } catch (_err) {
+        return error(res, 'Invalid JSON in fill_data', 400);
+      }
     }
 
     const entry = await libraryModel.upsert({

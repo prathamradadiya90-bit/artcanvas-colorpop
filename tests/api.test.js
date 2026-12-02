@@ -51,10 +51,16 @@ describe('ColourPop API', () => {
     assert.ok(body.data.pro_banner);
     assert.equal(body.data.sections.length, 3);
 
-    const firstDrawing = body.data.sections[0].drawings[0];
-    assert.ok(firstDrawing.line_art_url);
-    assert.ok(firstDrawing.reference_image_url);
-    assert.ok(firstDrawing.thumbnail_url);
+    const freeDrawing = body.data.sections[0].drawings.find((d) => !d.is_pro);
+    const proDrawing = body.data.sections[0].drawings.find((d) => d.is_pro);
+    assert.ok(freeDrawing);
+    assert.ok(freeDrawing.line_art_url);
+    assert.ok(freeDrawing.reference_image_url);
+    assert.ok(freeDrawing.thumbnail_url);
+    assert.ok(proDrawing);
+    assert.equal(proDrawing.is_locked, true);
+    assert.equal(proDrawing.line_art_url, null);
+    assert.ok(proDrawing.thumbnail_url);
   });
 
   it('GET /api/v1/user/drawings/1 returns line_art_url and reference_image_url', async () => {
@@ -64,6 +70,23 @@ describe('ColourPop API', () => {
     assert.equal(body.data.drawing.title, 'Moon Glow');
     assert.ok(body.data.drawing.line_art_url);
     assert.ok(body.data.drawing.reference_image_url);
+  });
+
+  it('GET /api/v1/user/drawings/3 masks Pro URLs for free users & handles invalid IDs', async () => {
+    const proRes = await fetch(`${baseUrl}/api/v1/user/drawings/3`);
+    assert.equal(proRes.status, 200);
+    const proBody = await proRes.json();
+    assert.equal(proBody.data.drawing.is_locked, true);
+    assert.equal(proBody.data.drawing.line_art_url, null);
+    assert.equal(proBody.data.drawing.reference_image_url, null);
+
+    const badRes = await fetch(`${baseUrl}/api/v1/user/drawings/not-a-number`);
+    assert.equal(badRes.status, 400);
+
+    const catRes = await fetch(`${baseUrl}/api/v1/user/drawings/categories?fields=minimal`);
+    assert.equal(catRes.status, 200);
+    const catBody = await catRes.json();
+    assert.deepEqual(Object.keys(catBody.data.categories[0]), ['id', 'name']);
   });
 
   it('POST /api/v1/user/auth/register & login', async () => {
@@ -107,6 +130,113 @@ describe('ColourPop API', () => {
     assert.equal(listRes.status, 200);
     const listBody = await listRes.json();
     assert.equal(listBody.data.items.length, 1);
+
+    const badJsonRes = await fetch(`${baseUrl}/api/v1/user/library`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({
+        drawing_id: 1,
+        fill_data: '{invalid-json',
+      }),
+    });
+    assert.equal(badJsonRes.status, 400);
+  });
+
+  it('Public posts, toggle like, favorites, and live profile counts', async () => {
+    // Create public post
+    const postRes = await fetch(`${baseUrl}/api/v1/user/posts`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({
+        drawing_id: 1,
+        post_image_url: 'https://example.com/public-post.png',
+        caption: 'My Moon Glow artwork!',
+      }),
+    });
+    assert.equal(postRes.status, 201);
+    const postBody = await postRes.json();
+    const postId = postBody.data.post.id;
+    assert.equal(postBody.data.post.like_count, 0);
+
+    // Toggle like ON
+    const likeRes = await fetch(`${baseUrl}/api/v1/user/posts/${postId}/like`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    assert.equal(likeRes.status, 200);
+    const likeBody = await likeRes.json();
+    assert.equal(likeBody.data.liked, true);
+    assert.equal(likeBody.data.like_count, 1);
+
+    // Get all posts & single post
+    const allPostsRes = await fetch(`${baseUrl}/api/v1/user/posts`, {
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    assert.equal(allPostsRes.status, 200);
+    const allPostsBody = await allPostsRes.json();
+    assert.equal(allPostsBody.data.posts.length, 1);
+    assert.equal(allPostsBody.data.posts[0].is_liked, true);
+
+    const singlePostRes = await fetch(`${baseUrl}/api/v1/user/posts/${postId}`);
+    assert.equal(singlePostRes.status, 200);
+
+    // Add & toggle favorite
+    const favAddRes = await fetch(`${baseUrl}/api/v1/user/favorites`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({ drawing_id: 1 }),
+    });
+    assert.equal(favAddRes.status, 201);
+
+    // Live profile counts + PUT /profile
+    const profileRes = await fetch(`${baseUrl}/api/v1/user/profile`, {
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    assert.equal(profileRes.status, 200);
+    const profileBody = await profileRes.json();
+    assert.equal(profileBody.data.counts.posts_count, 1);
+    assert.equal(profileBody.data.counts.drawings_count, 1);
+    assert.equal(profileBody.data.counts.favorites_count, 1);
+    assert.equal(profileBody.data.counts.likes_count, 1);
+
+    const putProfileRes = await fetch(`${baseUrl}/api/v1/user/profile`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({ name: 'Updated Artist' }),
+    });
+    assert.equal(putProfileRes.status, 200);
+    const putProfileBody = await putProfileRes.json();
+    assert.equal(putProfileBody.data.user.name, 'Updated Artist');
+
+    // Toggle favorite OFF & delete post
+    const favToggleRes = await fetch(`${baseUrl}/api/v1/user/favorites/toggle`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({ drawing_id: 1 }),
+    });
+    assert.equal(favToggleRes.status, 200);
+    assert.equal((await favToggleRes.json()).data.is_favorite, false);
+
+    const delPostRes = await fetch(`${baseUrl}/api/v1/user/posts/${postId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    assert.equal(delPostRes.status, 200);
   });
 
   it('POST /api/v1/user/subscription/start-trial activates Pro trial', async () => {
