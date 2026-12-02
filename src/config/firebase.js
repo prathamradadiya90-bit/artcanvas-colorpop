@@ -1,4 +1,7 @@
-const admin = require('firebase-admin');
+const fs = require('fs');
+const path = require('path');
+const { initializeApp, cert, getApps } = require('firebase-admin/app');
+const { getAuth } = require('firebase-admin/auth');
 const env = require('./env');
 const logger = require('../utils/logger');
 
@@ -12,6 +15,11 @@ function initFirebase() {
 
     if (env.firebase.serviceAccountJson) {
       credentialObj = JSON.parse(env.firebase.serviceAccountJson);
+    } else if (env.firebase.serviceAccountPath) {
+      const resolvedPath = path.resolve(process.cwd(), env.firebase.serviceAccountPath);
+      if (fs.existsSync(resolvedPath)) {
+        credentialObj = JSON.parse(fs.readFileSync(resolvedPath, 'utf8'));
+      }
     } else if (
       env.firebase.projectId &&
       env.firebase.clientEmail &&
@@ -28,13 +36,14 @@ function initFirebase() {
       return null;
     }
 
-    if (admin.apps.length === 0) {
-      admin.initializeApp({
-        credential: admin.credential.cert(credentialObj),
-      });
-    }
+    const app =
+      getApps().length === 0
+        ? initializeApp({
+            credential: cert(credentialObj),
+          })
+        : getApps()[0];
 
-    firebaseAuth = admin.auth();
+    firebaseAuth = getAuth(app);
     logger.info('Firebase Admin initialized');
     return firebaseAuth;
   } catch (err) {
