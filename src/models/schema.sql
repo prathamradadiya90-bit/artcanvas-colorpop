@@ -92,3 +92,10 @@ CREATE TABLE IF NOT EXISTS favorites (
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE (user_id, drawing_id)
 );
+
+CREATE INDEX IF NOT EXISTS idx_drawings_category ON drawings (category_id);
+CREATE INDEX IF NOT EXISTS idx_drawings_trending ON drawings (likes_count DESC, views_count DESC);
+CREATE INDEX IF NOT EXISTS idx_posts_drawing_popular ON posts (drawing_id, like_count DESC, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_posts_user ON posts (user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_favorites_user ON favorites (user_id);
+CREATE INDEX IF NOT EXISTS idx_user_library_user ON user_library (user_id);

@@ -8,7 +8,7 @@ async function login(req, res, next) {
   try {
     const { email, password } = req.body;
     const user = await userModel.findByEmail(email);
-    if (!user || user.role !== 'admin') {
+    if (!user || user.role !== 'admin' || !user.password_hash) {
       return error(res, 'Invalid admin credentials', 401);
     }
 

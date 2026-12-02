@@ -17,7 +17,15 @@ if (process.env.NODE_ENV !== 'test') {
   app.use(morgan('dev'));
 }
 
-app.use('/uploads', express.static(UPLOADS_ROOT));
+app.use(
+  '/uploads',
+  express.static(UPLOADS_ROOT, {
+    setHeaders: (res) => {
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Security-Policy', 'sandbox');
+    },
+  })
+);
 
 app.get('/health', (_req, res) => {
   return success(res, {
