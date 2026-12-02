@@ -420,6 +420,26 @@ describe('ColourPop API', () => {
     assert.equal(linkBody.data.is_new_user, false);
     assert.equal(linkBody.data.user.google_id, 'google-uid-link-2002');
 
+    // Firebase ID token payload via /auth/firebase
+    authController.setGoogleVerifier(async () => ({
+      uid: 'firebase-uid-3003',
+      email: 'firebase.artist@example.com',
+      email_verified: true,
+      name: 'Firebase Artist',
+      picture: 'https://example.com/fb-avatar.png',
+      provider: 'firebase',
+    }));
+    const fbRes = await fetch(`${baseUrl}/api/v1/user/auth/firebase`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id_token: 'firebase-id-token' }),
+    });
+    assert.equal(fbRes.status, 200);
+    const fbBody = await fbRes.json();
+    assert.equal(fbBody.data.is_new_user, true);
+    assert.equal(fbBody.data.user.auth_provider, 'firebase');
+    assert.equal(fbBody.data.user.google_id, 'firebase-uid-3003');
+
     authController.setGoogleVerifier(null);
   });
 

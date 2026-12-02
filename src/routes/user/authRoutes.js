@@ -31,4 +31,12 @@ router.post(
   authController.googleSignIn
 );
 
+router.post(
+  '/firebase',
+  validate({
+    id_token: 'required|string',
+  }),
+  authController.googleSignIn
+);
+
 module.exports = router;

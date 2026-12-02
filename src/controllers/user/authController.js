@@ -2,6 +2,7 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { OAuth2Client } = require('google-auth-library');
 const env = require('../../config/env');
+const { getFirebaseAuth, isFirebaseConfigured } = require('../../config/firebase');
 const userModel = require('../../models/userModel');
 const { success, error } = require('../../utils/response');
 
@@ -16,6 +17,17 @@ function setGoogleVerifier(fn) {
 async function verifyGoogleIdToken(idToken) {
   if (customGoogleVerifier) {
     return customGoogleVerifier(idToken);
+  }
+  if (isFirebaseConfigured()) {
+    const decoded = await getFirebaseAuth().verifyIdToken(idToken);
+    return {
+      sub: decoded.uid || decoded.sub,
+      email: decoded.email,
+      email_verified: decoded.email_verified,
+      name: decoded.name,
+      picture: decoded.picture,
+      provider: 'firebase',
+    };
   }
   const verifyOptions = { idToken };
   if (env.google.clientIds.length > 0) {
@@ -94,7 +106,8 @@ async function googleSignIn(req, res, next) {
       return error(res, 'Invalid or expired Google ID token', 401);
     }
 
-    if (!payload || !payload.sub || !payload.email) {
+    const externalId = payload.sub || payload.uid;
+    if (!payload || !externalId || !payload.email) {
       return error(res, 'Google account email and ID are required', 401);
     }
 
@@ -103,12 +116,12 @@ async function googleSignIn(req, res, next) {
     }
 
     let isNewUser = false;
-    let user = await userModel.findByGoogleId(payload.sub);
+    let user = await userModel.findByGoogleId(externalId);
 
     if (!user) {
       const existingByEmail = await userModel.findByEmail(payload.email);
       if (existingByEmail) {
-        const updates = { google_id: payload.sub };
+        const updates = { google_id: externalId };
         if (!existingByEmail.avatar_url && payload.picture) {
           updates.avatar_url = payload.picture;
         }
@@ -119,8 +132,8 @@ async function googleSignIn(req, res, next) {
           name: payload.name || payload.email.split('@')[0],
           email: payload.email,
           passwordHash: null,
-          googleId: payload.sub,
-          authProvider: 'google',
+          googleId: externalId,
+          authProvider: payload.provider || 'google',
           avatarUrl: payload.picture || null,
           role: 'user',
         });

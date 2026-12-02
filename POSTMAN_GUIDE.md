@@ -38,13 +38,13 @@ Save the JWT returned from login/register into `{{token}}` (and admin JWT into `
 }
 ```
 
-### Google Sign-In *(Added Today)*
-- **POST** `{{base_url}}/api/v1/user/auth/google`
+### Google / Firebase Sign-In *(Added Today)*
+- **POST** `{{base_url}}/api/v1/user/auth/google` *(or `/api/v1/user/auth/firebase`)*
 - **Headers**: `Content-Type: application/json`
 - **Body (raw JSON)**:
 ```json
 {
-  "id_token": "<google_id_token_from_mobile_or_web_sdk>"
+  "id_token": "<firebase_id_token_or_google_id_token>"
 }
 ```
 
