@@ -187,6 +187,28 @@ describe('ColourPop API', () => {
     const singlePostRes = await fetch(`${baseUrl}/api/v1/user/posts/${postId}`);
     assert.equal(singlePostRes.status, 200);
 
+    // Recommended posts for drawing 1:
+    // - Same user (creator) should NOT see their own post in recommended_posts
+    const recSelfRes = await fetch(`${baseUrl}/api/v1/user/drawings/1/recommended`, {
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    assert.equal(recSelfRes.status, 200);
+    const recSelfBody = await recSelfRes.json();
+    assert.equal(recSelfBody.data.recommended_posts.length, 0);
+
+    // - Another user (or guest) DOES see the colored post by other user
+    const recGuestRes = await fetch(`${baseUrl}/api/v1/user/drawings/1/recommended`);
+    assert.equal(recGuestRes.status, 200);
+    const recGuestBody = await recGuestRes.json();
+    assert.equal(recGuestBody.data.recommended_posts.length, 1);
+    assert.equal(recGuestBody.data.recommended_posts[0].id, postId);
+
+    // - Drawing detail endpoint also includes recommended_posts
+    const detailWithRecRes = await fetch(`${baseUrl}/api/v1/user/drawings/1`);
+    assert.equal(detailWithRecRes.status, 200);
+    const detailWithRecBody = await detailWithRecRes.json();
+    assert.equal(detailWithRecBody.data.recommended_posts.length, 1);
+
     // Add & toggle favorite
     const favAddRes = await fetch(`${baseUrl}/api/v1/user/favorites`, {
       method: 'POST',

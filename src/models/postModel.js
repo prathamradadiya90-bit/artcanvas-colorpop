@@ -57,9 +57,19 @@ async function create({ userId, drawingId, postImageUrl, caption = null }) {
   return enrichJsonPost(post, store, numUserId);
 }
 
-async function findAll({ userId, currentUserId = null, sort = 'latest', limit = 30, offset = 0 } = {}) {
+async function findAll({
+  userId,
+  drawingId,
+  excludeUserId = null,
+  currentUserId = null,
+  sort = 'latest',
+  limit = 30,
+  offset = 0,
+} = {}) {
   const safePagination = parsePagination({ limit, offset }, { defaultLimit: 30, maxLimit: 100 });
   const filterUserId = userId !== undefined && userId !== '' ? parsePositiveInt(userId, 'user_id') : null;
+  const filterDrawingId = drawingId !== undefined && drawingId !== '' ? parsePositiveInt(drawingId, 'drawing_id') : null;
+  const safeExcludeUserId = excludeUserId ? Number(excludeUserId) : null;
 
   if (db.getMode() === 'postgres') {
     const conditions = [];
@@ -72,6 +82,14 @@ async function findAll({ userId, currentUserId = null, sort = 'latest', limit = 
     if (filterUserId) {
       conditions.push(`p.user_id = $${idx++}`);
       values.push(filterUserId);
+    }
+    if (filterDrawingId) {
+      conditions.push(`p.drawing_id = $${idx++}`);
+      values.push(filterDrawingId);
+    }
+    if (safeExcludeUserId) {
+      conditions.push(`p.user_id <> $${idx++}`);
+      values.push(safeExcludeUserId);
     }
 
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
@@ -112,6 +130,12 @@ async function findAll({ userId, currentUserId = null, sort = 'latest', limit = 
   let items = store.posts;
   if (filterUserId) {
     items = items.filter((p) => p.user_id === filterUserId);
+  }
+  if (filterDrawingId) {
+    items = items.filter((p) => p.drawing_id === filterDrawingId);
+  }
+  if (safeExcludeUserId) {
+    items = items.filter((p) => p.user_id !== safeExcludeUserId);
   }
   items = items.slice().sort((a, b) => {
     if (sort === 'popular') {

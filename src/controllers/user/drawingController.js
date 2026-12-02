@@ -1,5 +1,6 @@
 const categoryModel = require('../../models/categoryModel');
 const drawingModel = require('../../models/drawingModel');
+const postModel = require('../../models/postModel');
 const { success, error } = require('../../utils/response');
 
 function formatDrawingForUser(drawing, isProUser) {
@@ -78,16 +79,62 @@ async function getDrawingById(req, res, next) {
 
     await drawingModel.incrementViews(drawing.id);
     const isProUser = Boolean(req.user && req.user.is_pro);
+    const currentUserId = req.user ? req.user.id : null;
+
+    const recommendedPosts = await postModel.findAll({
+      drawingId: drawing.id,
+      excludeUserId: currentUserId,
+      currentUserId,
+      sort: 'popular',
+      limit: 10,
+      offset: 0,
+    });
 
     return success(res, {
       drawing: formatDrawingForUser(
         { ...drawing, views_count: drawing.views_count + 1 },
         isProUser
       ),
+      recommended_posts: recommendedPosts,
     });
   } catch (err) {
     return next(err);
   }
 }
 
-module.exports = { listCategories, listDrawings, getTrending, getDrawingById, formatDrawingForUser };
+async function getRecommendedPosts(req, res, next) {
+  try {
+    const drawing = await drawingModel.findById(req.params.id);
+    if (!drawing || !drawing.is_active) {
+      return error(res, 'Drawing not found', 404);
+    }
+
+    const { limit = 20, offset = 0, sort = 'popular' } = req.query;
+    const currentUserId = req.user ? req.user.id : null;
+
+    const recommendedPosts = await postModel.findAll({
+      drawingId: drawing.id,
+      excludeUserId: currentUserId,
+      currentUserId,
+      sort,
+      limit,
+      offset,
+    });
+
+    return success(res, {
+      drawing_id: drawing.id,
+      recommended_posts: recommendedPosts,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+module.exports = {
+  listCategories,
+  listDrawings,
+  getTrending,
+  getDrawingById,
+  getRecommendedPosts,
+  formatDrawingForUser,
+};

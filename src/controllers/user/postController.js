@@ -42,9 +42,10 @@ async function createPost(req, res, next) {
 
 async function listPosts(req, res, next) {
   try {
-    const { user_id, sort, limit, offset } = req.query;
+    const { user_id, drawing_id, sort, limit, offset } = req.query;
     const posts = await postModel.findAll({
       userId: user_id,
+      drawingId: drawing_id,
       currentUserId: req.user ? req.user.id : null,
       sort,
       limit,
