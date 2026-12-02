@@ -7,6 +7,7 @@ process.env.DB_MODE = 'json';
 
 const db = require('../src/config/db');
 const app = require('../src/app');
+const authController = require('../src/controllers/user/authController');
 
 let server;
 let baseUrl;
@@ -293,6 +294,88 @@ describe('ColourPop API', () => {
     assert.equal(statsRes.status, 200);
     const statsBody = await statsRes.json();
     assert.ok(statsBody.data.total_drawings >= 10);
+  });
+
+  it('POST /api/v1/user/auth/google creates, signs in, and links Google users', async () => {
+    // Missing id_token -> 422
+    const missingRes = await fetch(`${baseUrl}/api/v1/user/auth/google`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    assert.equal(missingRes.status, 422);
+
+    // Invalid id_token -> 401
+    authController.setGoogleVerifier(async () => {
+      throw new Error('Invalid token');
+    });
+    const invalidRes = await fetch(`${baseUrl}/api/v1/user/auth/google`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id_token: 'bad-token' }),
+    });
+    assert.equal(invalidRes.status, 401);
+
+    // Valid new Google user -> 200 + is_new_user: true
+    authController.setGoogleVerifier(async () => ({
+      sub: 'google-uid-1001',
+      email: 'google.artist@example.com',
+      email_verified: true,
+      name: 'Google Artist',
+      picture: 'https://example.com/google-avatar.png',
+    }));
+    const newRes = await fetch(`${baseUrl}/api/v1/user/auth/google`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id_token: 'valid-token-1' }),
+    });
+    assert.equal(newRes.status, 200);
+    const newBody = await newRes.json();
+    assert.ok(newBody.data.token);
+    assert.equal(newBody.data.is_new_user, true);
+    assert.equal(newBody.data.user.auth_provider, 'google');
+    assert.equal(newBody.data.user.google_id, 'google-uid-1001');
+
+    // Returning Google user -> is_new_user: false
+    const returningRes = await fetch(`${baseUrl}/api/v1/user/auth/google`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id_token: 'valid-token-1' }),
+    });
+    assert.equal(returningRes.status, 200);
+    const returningBody = await returningRes.json();
+    assert.equal(returningBody.data.is_new_user, false);
+
+    // Google-only user trying password login -> 401 cleanly
+    const pwdLoginRes = await fetch(`${baseUrl}/api/v1/user/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'google.artist@example.com',
+        password: 'anypassword',
+      }),
+    });
+    assert.equal(pwdLoginRes.status, 401);
+
+    // Existing local user signing in with Google links google_id
+    authController.setGoogleVerifier(async () => ({
+      sub: 'google-uid-link-2002',
+      email: 'artist@example.com',
+      email_verified: true,
+      name: 'Test Artist',
+      picture: 'https://example.com/linked-avatar.png',
+    }));
+    const linkRes = await fetch(`${baseUrl}/api/v1/user/auth/google`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id_token: 'valid-token-link' }),
+    });
+    assert.equal(linkRes.status, 200);
+    const linkBody = await linkRes.json();
+    assert.equal(linkBody.data.is_new_user, false);
+    assert.equal(linkBody.data.user.google_id, 'google-uid-link-2002');
+
+    authController.setGoogleVerifier(null);
   });
 
   it('DELETE library item and admin drawing', async () => {

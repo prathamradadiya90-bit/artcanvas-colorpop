@@ -23,4 +23,12 @@ router.post(
   authController.login
 );
 
+router.post(
+  '/google',
+  validate({
+    id_token: 'required|string',
+  }),
+  authController.googleSignIn
+);
+
 module.exports = router;

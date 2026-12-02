@@ -19,6 +19,12 @@ module.exports = {
     secret: process.env.JWT_SECRET || 'colorpop-dev-secret-key',
     expiresIn: process.env.JWT_EXPIRES_IN || '7d',
   },
+  google: {
+    clientIds: (process.env.GOOGLE_CLIENT_IDS || process.env.GOOGLE_CLIENT_ID || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
+  },
   aws: {
     region: process.env.AWS_REGION || 'us-east-1',
     accessKeyId: process.env.AWS_ACCESS_KEY_ID || '',

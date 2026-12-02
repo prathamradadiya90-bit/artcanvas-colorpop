@@ -26,14 +26,31 @@ async function findById(id) {
   return store.users.find((u) => u.id === numId) || null;
 }
 
-async function create({ name, email, passwordHash, role = 'user' }) {
+async function findByGoogleId(googleId) {
+  if (!googleId) return null;
+  if (db.getMode() === 'postgres') {
+    const { rows } = await db.getPool().query('SELECT * FROM users WHERE google_id = $1', [googleId]);
+    return rows[0] || null;
+  }
+  return db.getJsonStore().users.find((u) => u.google_id === googleId) || null;
+}
+
+async function create({
+  name,
+  email,
+  passwordHash = null,
+  googleId = null,
+  authProvider = 'local',
+  avatarUrl = null,
+  role = 'user',
+}) {
   const normalized = email.trim().toLowerCase();
   if (db.getMode() === 'postgres') {
     const { rows } = await db.getPool().query(
-      `INSERT INTO users (name, email, password_hash, role)
-       VALUES ($1, $2, $3, $4)
+      `INSERT INTO users (name, email, password_hash, google_id, auth_provider, avatar_url, role)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
        RETURNING *`,
-      [name.trim(), normalized, passwordHash, role]
+      [name.trim(), normalized, passwordHash, googleId, authProvider, avatarUrl, role]
     );
     return rows[0];
   }
@@ -45,8 +62,10 @@ async function create({ name, email, passwordHash, role = 'user' }) {
     name: name.trim(),
     email: normalized,
     password_hash: passwordHash,
+    google_id: googleId,
+    auth_provider: authProvider,
     role,
-    avatar_url: null,
+    avatar_url: avatarUrl,
     is_pro: false,
     trial_ends_at: null,
     created_at: now,
@@ -60,7 +79,7 @@ async function create({ name, email, passwordHash, role = 'user' }) {
 async function update(id, fields) {
   const numId = Number(id);
   if (db.getMode() === 'postgres') {
-    const allowed = ['name', 'avatar_url', 'is_pro', 'trial_ends_at'];
+    const allowed = ['name', 'avatar_url', 'is_pro', 'trial_ends_at', 'google_id', 'auth_provider'];
     const sets = [];
     const values = [];
     let idx = 1;
@@ -87,6 +106,8 @@ async function update(id, fields) {
   if (fields.avatar_url !== undefined) user.avatar_url = fields.avatar_url;
   if (fields.is_pro !== undefined) user.is_pro = fields.is_pro;
   if (fields.trial_ends_at !== undefined) user.trial_ends_at = fields.trial_ends_at;
+  if (fields.google_id !== undefined) user.google_id = fields.google_id;
+  if (fields.auth_provider !== undefined) user.auth_provider = fields.auth_provider;
   user.updated_at = new Date().toISOString();
   db.saveJsonStore();
   return user;
@@ -128,4 +149,13 @@ async function getProfileCounts(userId) {
   };
 }
 
-module.exports = { sanitizeUser, findByEmail, findById, create, update, countAll, getProfileCounts };
+module.exports = {
+  sanitizeUser,
+  findByEmail,
+  findById,
+  findByGoogleId,
+  create,
+  update,
+  countAll,
+  getProfileCounts,
+};
