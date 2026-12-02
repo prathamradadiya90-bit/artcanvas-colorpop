@@ -44,13 +44,29 @@ describe('ColourPop API', () => {
     assert.equal(body.data.status, 'ok');
   });
 
-  it('GET /api/v1/user/home returns sections and pro banner', async () => {
+  it('GET /api/v1/user/home returns sections, pro banner, and timestamp sync', async () => {
     const res = await fetch(`${baseUrl}/api/v1/user/home`);
     assert.equal(res.status, 200);
     const body = await res.json();
     assert.equal(body.success, true);
+    assert.equal(body.data.changed, true);
+    assert.ok(body.data.timestamp);
     assert.ok(body.data.pro_banner);
     assert.equal(body.data.sections.length, 3);
+
+    // Same timestamp -> changed: false (skip full payload)
+    const cachedRes = await fetch(
+      `${baseUrl}/api/v1/user/home?timestamp=${encodeURIComponent(body.data.timestamp)}`
+    );
+    assert.equal(cachedRes.status, 200);
+    const cachedBody = await cachedRes.json();
+    assert.equal(cachedBody.data.changed, false);
+    assert.equal(cachedBody.data.sections, undefined);
+
+    // Lightweight timestamp check endpoint
+    const tsRes = await fetch(`${baseUrl}/api/v1/user/home/timestamp`);
+    assert.equal(tsRes.status, 200);
+    assert.equal((await tsRes.json()).data.timestamp, body.data.timestamp);
 
     const freeDrawing = body.data.sections[0].drawings.find((d) => !d.is_pro);
     const proDrawing = body.data.sections[0].drawings.find((d) => d.is_pro);
@@ -316,6 +332,13 @@ describe('ColourPop API', () => {
     assert.equal(statsRes.status, 200);
     const statsBody = await statsRes.json();
     assert.ok(statsBody.data.total_drawings >= 10);
+
+    // Admin creating a drawing advances catalog timestamp so client sees changed: true
+    const homeAfterAdmin = await fetch(
+      `${baseUrl}/api/v1/user/home?timestamp=${encodeURIComponent('2020-01-01T00:00:00.000Z')}`
+    );
+    const homeAfterBody = await homeAfterAdmin.json();
+    assert.equal(homeAfterBody.data.changed, true);
   });
 
   it('POST /api/v1/user/auth/google creates, signs in, and links Google users', async () => {

@@ -1,11 +1,28 @@
 const categoryModel = require('../../models/categoryModel');
 const drawingModel = require('../../models/drawingModel');
+const catalogMetaModel = require('../../models/catalogMetaModel');
 const { formatDrawingForUser } = require('./drawingController');
 const { SUBSCRIPTION_PLANS } = require('../../models/seedData');
 const { success } = require('../../utils/response');
 
+async function getCatalogTimestamp(_req, res, next) {
+  try {
+    const timestamp = await catalogMetaModel.getTimestamp();
+    return success(res, { timestamp });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 async function getHomeFeed(req, res, next) {
   try {
+    const clientTs = req.query.timestamp || req.headers['if-modified-since'];
+    const { changed, timestamp } = await catalogMetaModel.checkIfChanged(clientTs);
+
+    if (!changed) {
+      return success(res, { changed: false, timestamp }, 'No catalog changes since timestamp');
+    }
+
     const limitPerCategory = Number(req.query.limit) || 6;
     const [categories, drawings] = await Promise.all([
       categoryModel.findAll(),
@@ -30,6 +47,8 @@ async function getHomeFeed(req, res, next) {
     });
 
     return success(res, {
+      changed: true,
+      timestamp,
       is_pro_user: isProUser,
       pro_banner: isProUser
         ? null
@@ -47,4 +66,4 @@ async function getHomeFeed(req, res, next) {
   }
 }
 
-module.exports = { getHomeFeed };
+module.exports = { getHomeFeed, getCatalogTimestamp };

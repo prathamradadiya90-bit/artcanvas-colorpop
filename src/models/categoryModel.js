@@ -1,5 +1,6 @@
 const db = require('../config/db');
 const { HttpError, parsePositiveInt } = require('../utils/params');
+const catalogMetaModel = require('./catalogMetaModel');
 
 function toSlug(name) {
   return name
@@ -46,6 +47,7 @@ async function create({ name, display_order = 0, is_active = true }) {
        VALUES ($1, $2, $3, $4) RETURNING *`,
       [name.trim(), slug, Number(display_order), Boolean(is_active)]
     );
+    await catalogMetaModel.touchTimestamp();
     return rows[0];
   }
   const store = db.getJsonStore();
@@ -60,9 +62,11 @@ async function create({ name, display_order = 0, is_active = true }) {
     display_order: Number(display_order),
     is_active: Boolean(is_active),
     created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
   };
   store.categories.push(cat);
   db.saveJsonStore();
+  await catalogMetaModel.touchTimestamp();
   return cat;
 }
 
@@ -87,11 +91,13 @@ async function update(id, fields) {
       values.push(Boolean(fields.is_active));
     }
     if (sets.length === 0) return findById(numId);
+    sets.push(`updated_at = CURRENT_TIMESTAMP`);
     values.push(numId);
     const { rows } = await db.getPool().query(
       `UPDATE categories SET ${sets.join(', ')} WHERE id = $${idx} RETURNING *`,
       values
     );
+    if (rows[0]) await catalogMetaModel.touchTimestamp();
     return rows[0] || null;
   }
 
@@ -104,7 +110,9 @@ async function update(id, fields) {
   }
   if (fields.display_order !== undefined) cat.display_order = Number(fields.display_order);
   if (fields.is_active !== undefined) cat.is_active = Boolean(fields.is_active);
+  cat.updated_at = new Date().toISOString();
   db.saveJsonStore();
+  await catalogMetaModel.touchTimestamp();
   return cat;
 }
 
@@ -112,6 +120,7 @@ async function remove(id) {
   const numId = parsePositiveInt(id, 'category_id');
   if (db.getMode() === 'postgres') {
     const { rowCount } = await db.getPool().query('DELETE FROM categories WHERE id = $1', [numId]);
+    if (rowCount > 0) await catalogMetaModel.touchTimestamp();
     return rowCount > 0;
   }
   const store = db.getJsonStore();
@@ -120,6 +129,7 @@ async function remove(id) {
   store.categories.splice(idx, 1);
   store.drawings = store.drawings.filter((d) => d.category_id !== numId);
   db.saveJsonStore();
+  await catalogMetaModel.touchTimestamp();
   return true;
 }
 

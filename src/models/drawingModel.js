@@ -1,5 +1,6 @@
 const db = require('../config/db');
 const { parsePositiveInt, parsePagination } = require('../utils/params');
+const catalogMetaModel = require('./catalogMetaModel');
 
 function enrichDrawing(drawing, categories) {
   const cat = categories.find((c) => c.id === drawing.category_id);
@@ -121,6 +122,7 @@ async function create({ title, category_id, line_art_url, reference_image_url, t
        VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
       [title.trim(), Number(category_id), line_art_url, reference_image_url, thumbnail_url || reference_image_url, Boolean(is_pro)]
     );
+    await catalogMetaModel.touchTimestamp();
     return findById(rows[0].id);
   }
 
@@ -138,9 +140,11 @@ async function create({ title, category_id, line_art_url, reference_image_url, t
     views_count: 0,
     is_active: true,
     created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
   };
   store.drawings.push(drawing);
   db.saveJsonStore();
+  await catalogMetaModel.touchTimestamp();
   return enrichDrawing(drawing, store.categories);
 }
 
@@ -158,11 +162,13 @@ async function update(id, fields) {
       }
     }
     if (sets.length === 0) return findById(numId);
+    sets.push(`updated_at = CURRENT_TIMESTAMP`);
     values.push(numId);
     const { rows } = await db.getPool().query(
       `UPDATE drawings SET ${sets.join(', ')} WHERE id = $${idx} RETURNING id`,
       values
     );
+    if (rows[0]) await catalogMetaModel.touchTimestamp();
     return rows[0] ? findById(rows[0].id) : null;
   }
 
@@ -176,7 +182,9 @@ async function update(id, fields) {
   if (fields.thumbnail_url !== undefined) drawing.thumbnail_url = fields.thumbnail_url;
   if (fields.is_pro !== undefined) drawing.is_pro = Boolean(fields.is_pro);
   if (fields.is_active !== undefined) drawing.is_active = Boolean(fields.is_active);
+  drawing.updated_at = new Date().toISOString();
   db.saveJsonStore();
+  await catalogMetaModel.touchTimestamp();
   return enrichDrawing(drawing, store.categories);
 }
 
@@ -184,6 +192,7 @@ async function remove(id) {
   const numId = parsePositiveInt(id, 'drawing_id');
   if (db.getMode() === 'postgres') {
     const { rowCount } = await db.getPool().query('DELETE FROM drawings WHERE id = $1', [numId]);
+    if (rowCount > 0) await catalogMetaModel.touchTimestamp();
     return rowCount > 0;
   }
   const store = db.getJsonStore();
@@ -191,6 +200,7 @@ async function remove(id) {
   if (idx === -1) return false;
   store.drawings.splice(idx, 1);
   db.saveJsonStore();
+  await catalogMetaModel.touchTimestamp();
   return true;
 }
 

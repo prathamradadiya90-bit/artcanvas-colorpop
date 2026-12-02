@@ -1,6 +1,7 @@
 const categoryModel = require('../../models/categoryModel');
 const drawingModel = require('../../models/drawingModel');
 const postModel = require('../../models/postModel');
+const catalogMetaModel = require('../../models/catalogMetaModel');
 const { success, error } = require('../../utils/response');
 
 function formatDrawingForUser(drawing, isProUser) {
@@ -21,13 +22,19 @@ function formatDrawingForUser(drawing, isProUser) {
 
 async function listCategories(req, res, next) {
   try {
-    const categories = await categoryModel.findAll();
-    if (req.query.fields === 'minimal') {
-      return success(res, {
-        categories: categories.map((c) => ({ id: c.id, name: c.name })),
-      });
+    const clientTs = req.query.timestamp || req.headers['if-modified-since'];
+    const { changed, timestamp } = await catalogMetaModel.checkIfChanged(clientTs);
+    if (!changed) {
+      return success(res, { changed: false, timestamp }, 'No catalog changes since timestamp');
     }
-    return success(res, { categories });
+
+    const categories = await categoryModel.findAll();
+    const mapped =
+      req.query.fields === 'minimal'
+        ? categories.map((c) => ({ id: c.id, name: c.name }))
+        : categories;
+
+    return success(res, { changed: true, timestamp, categories: mapped });
   } catch (err) {
     return next(err);
   }
@@ -35,6 +42,12 @@ async function listCategories(req, res, next) {
 
 async function listDrawings(req, res, next) {
   try {
+    const clientTs = req.query.timestamp || req.headers['if-modified-since'];
+    const { changed, timestamp } = await catalogMetaModel.checkIfChanged(clientTs);
+    if (!changed) {
+      return success(res, { changed: false, timestamp }, 'No catalog changes since timestamp');
+    }
+
     const { category_id, search, is_pro, sort, limit = 30, offset = 0 } = req.query;
     const isProFilter = is_pro === 'true' ? true : is_pro === 'false' ? false : undefined;
     const isProUser = Boolean(req.user && req.user.is_pro);
@@ -50,7 +63,7 @@ async function listDrawings(req, res, next) {
 
     const data = drawings.map((d) => formatDrawingForUser(d, isProUser));
 
-    return success(res, { drawings: data });
+    return success(res, { changed: true, timestamp, drawings: data });
   } catch (err) {
     return next(err);
   }

@@ -27,6 +27,7 @@ function createSeedState() {
   const userHash = bcrypt.hashSync('User@123', 10);
 
   return {
+    catalog_timestamp: now,
     counters: {
       users: 2,
       categories: 3,
