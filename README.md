@@ -32,7 +32,7 @@ Server starts at `http://localhost:5000` (health check: `GET /health`).
 ## API Endpoints
 
 ### User (`/api/v1/user`)
-- `POST /auth/register`, `POST /auth/login`
+- `POST /auth/google` (Google Sign-In via Firebase ID token)
 - `GET /home` (Home feed with `Classical`, `Zen`, `Animals` sections + Pro banner)
 - `GET /drawings/categories`, `GET /drawings/trending`, `GET /drawings`, `GET /drawings/:id`
 - `GET /library`, `POST /library`, `DELETE /library/:id`

@@ -106,20 +106,25 @@ describe('ColourPop API', () => {
     assert.deepEqual(Object.keys(catBody.data.categories[0]), ['id', 'name']);
   });
 
-  it('POST /api/v1/user/auth/register & login', async () => {
-    const regRes = await fetch(`${baseUrl}/api/v1/user/auth/register`, {
+  it('POST /api/v1/user/auth/google signs in user and returns token', async () => {
+    authController.setGoogleVerifier(async () => ({
+      sub: 'google-uid-test-artist',
+      email: 'artist@example.com',
+      email_verified: true,
+      name: 'Test Artist',
+      picture: 'https://example.com/artist.png',
+    }));
+
+    const regRes = await fetch(`${baseUrl}/api/v1/user/auth/google`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: 'Test Artist',
-        email: 'artist@example.com',
-        password: 'password123',
-      }),
+      body: JSON.stringify({ id_token: 'test-artist-google-token' }),
     });
-    assert.equal(regRes.status, 201);
+    assert.equal(regRes.status, 200);
     const regBody = await regRes.json();
     assert.ok(regBody.data.token);
     userToken = regBody.data.token;
+    authController.setGoogleVerifier(null);
   });
 
   it('POST /api/v1/user/library saves user colored artwork & fill_data', async () => {
@@ -361,13 +366,14 @@ describe('ColourPop API', () => {
     });
     assert.equal(invalidRes.status, 401);
 
-    // Valid new Google user -> 200 + is_new_user: true
+    // Valid new Google user via Firebase -> 200 + is_new_user: true
     authController.setGoogleVerifier(async () => ({
-      sub: 'google-uid-1001',
+      uid: 'firebase-uid-1001',
       email: 'google.artist@example.com',
       email_verified: true,
       name: 'Google Artist',
       picture: 'https://example.com/google-avatar.png',
+      provider: 'firebase',
     }));
     const newRes = await fetch(`${baseUrl}/api/v1/user/auth/google`, {
       method: 'POST',
@@ -378,8 +384,8 @@ describe('ColourPop API', () => {
     const newBody = await newRes.json();
     assert.ok(newBody.data.token);
     assert.equal(newBody.data.is_new_user, true);
-    assert.equal(newBody.data.user.auth_provider, 'google');
-    assert.equal(newBody.data.user.google_id, 'google-uid-1001');
+    assert.equal(newBody.data.user.auth_provider, 'firebase');
+    assert.equal(newBody.data.user.google_id, 'firebase-uid-1001');
 
     // Returning Google user -> is_new_user: false
     const returningRes = await fetch(`${baseUrl}/api/v1/user/auth/google`, {
@@ -391,23 +397,20 @@ describe('ColourPop API', () => {
     const returningBody = await returningRes.json();
     assert.equal(returningBody.data.is_new_user, false);
 
-    // Google-only user trying password login -> 401 cleanly
-    const pwdLoginRes = await fetch(`${baseUrl}/api/v1/user/auth/login`, {
+    // Removed auth endpoints (/firebase, /login, /register) return 404
+    const fbRes = await fetch(`${baseUrl}/api/v1/user/auth/firebase`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: 'google.artist@example.com',
-        password: 'anypassword',
-      }),
+      body: JSON.stringify({ id_token: 'firebase-id-token' }),
     });
-    assert.equal(pwdLoginRes.status, 401);
+    assert.equal(fbRes.status, 404);
 
-    // Existing local user signing in with Google links google_id
+    // Existing seeded user signing in with Google links google_id
     authController.setGoogleVerifier(async () => ({
       sub: 'google-uid-link-2002',
-      email: 'artist@example.com',
+      email: 'demo@colorpop.app',
       email_verified: true,
-      name: 'Test Artist',
+      name: 'Demo Artist',
       picture: 'https://example.com/linked-avatar.png',
     }));
     const linkRes = await fetch(`${baseUrl}/api/v1/user/auth/google`, {
@@ -419,26 +422,6 @@ describe('ColourPop API', () => {
     const linkBody = await linkRes.json();
     assert.equal(linkBody.data.is_new_user, false);
     assert.equal(linkBody.data.user.google_id, 'google-uid-link-2002');
-
-    // Firebase ID token payload via /auth/firebase
-    authController.setGoogleVerifier(async () => ({
-      uid: 'firebase-uid-3003',
-      email: 'firebase.artist@example.com',
-      email_verified: true,
-      name: 'Firebase Artist',
-      picture: 'https://example.com/fb-avatar.png',
-      provider: 'firebase',
-    }));
-    const fbRes = await fetch(`${baseUrl}/api/v1/user/auth/firebase`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id_token: 'firebase-id-token' }),
-    });
-    assert.equal(fbRes.status, 200);
-    const fbBody = await fbRes.json();
-    assert.equal(fbBody.data.is_new_user, true);
-    assert.equal(fbBody.data.user.auth_provider, 'firebase');
-    assert.equal(fbBody.data.user.google_id, 'firebase-uid-3003');
 
     authController.setGoogleVerifier(null);
   });

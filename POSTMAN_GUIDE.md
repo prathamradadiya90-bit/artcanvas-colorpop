@@ -15,36 +15,13 @@ Save the JWT returned from login/register into `{{token}}` (and admin JWT into `
 
 ## 2. Authentication (User)
 
-### Register
-- **POST** `{{base_url}}/api/v1/user/auth/register`
+### Google Sign-In (Firebase)
+- **POST** `{{base_url}}/api/v1/user/auth/google`
 - **Headers**: `Content-Type: application/json`
 - **Body (raw JSON)**:
 ```json
 {
-  "name": "Test Artist",
-  "email": "artist@example.com",
-  "password": "password123"
-}
-```
-
-### Login
-- **POST** `{{base_url}}/api/v1/user/auth/login`
-- **Headers**: `Content-Type: application/json`
-- **Body (raw JSON)**:
-```json
-{
-  "email": "demo@colorpop.app",
-  "password": "User@123"
-}
-```
-
-### Google / Firebase Sign-In *(Added Today)*
-- **POST** `{{base_url}}/api/v1/user/auth/google` *(or `/api/v1/user/auth/firebase`)*
-- **Headers**: `Content-Type: application/json`
-- **Body (raw JSON)**:
-```json
-{
-  "id_token": "<firebase_id_token_or_google_id_token>"
+  "id_token": "<firebase_id_token>"
 }
 ```
 
