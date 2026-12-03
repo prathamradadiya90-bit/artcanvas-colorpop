@@ -33,34 +33,51 @@ async function findById(id) {
   return db.getJsonStore().categories.find((c) => c.id === numId) || null;
 }
 
+function parseBoolean(val) {
+  return val === true || val === 'true';
+}
+
+function normalizeNameAndSlug(name) {
+  if (typeof name !== 'string' || !name.trim()) {
+    throw new HttpError(422, 'Category name must be a non-empty string');
+  }
+  const trimmed = name.trim();
+  const slug = toSlug(trimmed);
+  if (!slug) {
+    throw new HttpError(422, 'Category name must contain at least one letter or number');
+  }
+  return { name: trimmed, slug };
+}
+
 async function create({ name, display_order = 0, is_active = true }) {
-  const slug = toSlug(name);
+  const { name: trimmedName, slug } = normalizeNameAndSlug(name);
+  const active = parseBoolean(is_active);
   if (db.getMode() === 'postgres') {
     const existing = await db
       .getPool()
-      .query('SELECT id FROM categories WHERE slug = $1 OR LOWER(name) = LOWER($2)', [slug, name.trim()]);
+      .query('SELECT id FROM categories WHERE slug = $1 OR LOWER(name) = LOWER($2)', [slug, trimmedName]);
     if (existing.rowCount > 0) {
       throw new HttpError(409, 'Category with this name or slug already exists');
     }
     const { rows } = await db.getPool().query(
       `INSERT INTO categories (name, slug, display_order, is_active)
        VALUES ($1, $2, $3, $4) RETURNING *`,
-      [name.trim(), slug, Number(display_order), Boolean(is_active)]
+      [trimmedName, slug, Number(display_order), active]
     );
     await catalogMetaModel.touchTimestamp();
     return rows[0];
   }
   const store = db.getJsonStore();
-  if (store.categories.some((c) => c.slug === slug || c.name.toLowerCase() === name.trim().toLowerCase())) {
+  if (store.categories.some((c) => c.slug === slug || c.name.toLowerCase() === trimmedName.toLowerCase())) {
     throw new HttpError(409, 'Category with this name or slug already exists');
   }
   store.counters.categories += 1;
   const cat = {
     id: store.counters.categories,
-    name: name.trim(),
+    name: trimmedName,
     slug,
     display_order: Number(display_order),
-    is_active: Boolean(is_active),
+    is_active: active,
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   };
@@ -72,15 +89,26 @@ async function create({ name, display_order = 0, is_active = true }) {
 
 async function update(id, fields) {
   const numId = parsePositiveInt(id, 'category_id');
+  const normalized = fields.name !== undefined ? normalizeNameAndSlug(fields.name) : null;
+
   if (db.getMode() === 'postgres') {
     const sets = [];
     const values = [];
     let idx = 1;
-    if (fields.name !== undefined) {
+    if (normalized) {
+      const conflict = await db
+        .getPool()
+        .query(
+          'SELECT id FROM categories WHERE (slug = $1 OR LOWER(name) = LOWER($2)) AND id <> $3',
+          [normalized.slug, normalized.name, numId]
+        );
+      if (conflict.rowCount > 0) {
+        throw new HttpError(409, 'Category with this name or slug already exists');
+      }
       sets.push(`name = $${idx++}`);
-      values.push(fields.name.trim());
+      values.push(normalized.name);
       sets.push(`slug = $${idx++}`);
-      values.push(toSlug(fields.name));
+      values.push(normalized.slug);
     }
     if (fields.display_order !== undefined) {
       sets.push(`display_order = $${idx++}`);
@@ -88,7 +116,7 @@ async function update(id, fields) {
     }
     if (fields.is_active !== undefined) {
       sets.push(`is_active = $${idx++}`);
-      values.push(Boolean(fields.is_active));
+      values.push(parseBoolean(fields.is_active));
     }
     if (sets.length === 0) return findById(numId);
     sets.push(`updated_at = CURRENT_TIMESTAMP`);
@@ -104,12 +132,21 @@ async function update(id, fields) {
   const store = db.getJsonStore();
   const cat = store.categories.find((c) => c.id === numId);
   if (!cat) return null;
-  if (fields.name !== undefined) {
-    cat.name = fields.name.trim();
-    cat.slug = toSlug(fields.name);
+  if (normalized) {
+    if (
+      store.categories.some(
+        (c) =>
+          c.id !== numId &&
+          (c.slug === normalized.slug || c.name.toLowerCase() === normalized.name.toLowerCase())
+      )
+    ) {
+      throw new HttpError(409, 'Category with this name or slug already exists');
+    }
+    cat.name = normalized.name;
+    cat.slug = normalized.slug;
   }
   if (fields.display_order !== undefined) cat.display_order = Number(fields.display_order);
-  if (fields.is_active !== undefined) cat.is_active = Boolean(fields.is_active);
+  if (fields.is_active !== undefined) cat.is_active = parseBoolean(fields.is_active);
   cat.updated_at = new Date().toISOString();
   db.saveJsonStore();
   await catalogMetaModel.touchTimestamp();

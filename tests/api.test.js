@@ -391,6 +391,47 @@ describe('ColourPop API', () => {
       `${baseUrl}/uploads/drawings/line-art/rel-check.png`
     );
     await drawingModel.remove(relBody.data.drawing.id);
+
+    // Duplicate category name blocked on create & update; allowed again after delete
+    const catCreate1 = await fetch(`${baseUrl}/api/v1/admin/categories`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ name: 'Space Art' }),
+    });
+    assert.equal(catCreate1.status, 201);
+    const cat1 = (await catCreate1.json()).data.category;
+
+    const catDup = await fetch(`${baseUrl}/api/v1/admin/categories`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ name: 'space art' }),
+    });
+    assert.equal(catDup.status, 409);
+
+    const catRenameDup = await fetch(`${baseUrl}/api/v1/admin/categories/${cat1.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ name: 'Animals' }),
+    });
+    assert.equal(catRenameDup.status, 409);
+
+    const catDel = await fetch(`${baseUrl}/api/v1/admin/categories/${cat1.id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(catDel.status, 200);
+
+    const catRecreate = await fetch(`${baseUrl}/api/v1/admin/categories`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ name: 'Space Art' }),
+    });
+    assert.equal(catRecreate.status, 201);
+    const cat2 = (await catRecreate.json()).data.category;
+    await fetch(`${baseUrl}/api/v1/admin/categories/${cat2.id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
   });
 
   it('POST /api/v1/user/auth/google creates, signs in, and links Google users', async () => {
