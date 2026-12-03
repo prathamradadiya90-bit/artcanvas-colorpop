@@ -1,6 +1,7 @@
 const drawingModel = require('../../models/drawingModel');
 const libraryModel = require('../../models/libraryModel');
 const { uploadFile } = require('../../utils/storage');
+const { stripBaseUrl } = require('../../utils/url');
 const { success, error } = require('../../utils/response');
 
 async function getLibrary(req, res, next) {
@@ -28,7 +29,7 @@ async function saveToLibrary(req, res, next) {
       return error(res, 'ColourPop Pro subscription required for this drawing', 403);
     }
 
-    let uploadedUrl = colored_image_url || null;
+    let uploadedUrl = stripBaseUrl(colored_image_url, req) || null;
     if (req.file) {
       uploadedUrl = await uploadFile(req.file, `users/${req.user.id}/colored`);
     }

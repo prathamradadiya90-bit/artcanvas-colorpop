@@ -1,3 +1,5 @@
+const { getRequestBaseUrl, resolveResponseUrls } = require('./url');
+
 /**
  * Standardize API JSON responses across all endpoints.
  */
@@ -7,7 +9,8 @@ function success(res, data = null, message = 'Success', statusCode = 200) {
     message,
   };
   if (data !== null) {
-    payload.data = data;
+    const baseUrl = getRequestBaseUrl(res.req);
+    payload.data = resolveResponseUrls(data, baseUrl);
   }
   return res.status(statusCode).json(payload);
 }

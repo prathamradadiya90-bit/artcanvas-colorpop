@@ -1,6 +1,7 @@
 const categoryModel = require('../../models/categoryModel');
 const drawingModel = require('../../models/drawingModel');
 const { uploadFile } = require('../../utils/storage');
+const { stripBaseUrl } = require('../../utils/url');
 const { success, error } = require('../../utils/response');
 
 async function listDrawings(req, res, next) {
@@ -38,15 +39,15 @@ async function createDrawing(req, res, next) {
 
     const lineArtUrl = lineArtFile
       ? await uploadFile(lineArtFile, 'drawings/line-art')
-      : req.body.line_art_url;
+      : stripBaseUrl(req.body.line_art_url, req);
 
     const referenceImageUrl = referenceFile
       ? await uploadFile(referenceFile, 'drawings/reference')
-      : req.body.reference_image_url;
+      : stripBaseUrl(req.body.reference_image_url, req);
 
     const thumbnailUrl = thumbFile
       ? await uploadFile(thumbFile, 'drawings/thumbnails')
-      : req.body.thumbnail_url || referenceImageUrl;
+      : stripBaseUrl(req.body.thumbnail_url, req) || referenceImageUrl;
 
     if (!lineArtUrl || !referenceImageUrl) {
       return error(
@@ -100,19 +101,19 @@ async function updateDrawing(req, res, next) {
     if (files.line_art && files.line_art[0]) {
       fields.line_art_url = await uploadFile(files.line_art[0], 'drawings/line-art');
     } else if (req.body.line_art_url) {
-      fields.line_art_url = req.body.line_art_url;
+      fields.line_art_url = stripBaseUrl(req.body.line_art_url, req);
     }
 
     if (files.reference_image && files.reference_image[0]) {
       fields.reference_image_url = await uploadFile(files.reference_image[0], 'drawings/reference');
     } else if (req.body.reference_image_url) {
-      fields.reference_image_url = req.body.reference_image_url;
+      fields.reference_image_url = stripBaseUrl(req.body.reference_image_url, req);
     }
 
     if (files.thumbnail && files.thumbnail[0]) {
       fields.thumbnail_url = await uploadFile(files.thumbnail[0], 'drawings/thumbnails');
     } else if (req.body.thumbnail_url) {
-      fields.thumbnail_url = req.body.thumbnail_url;
+      fields.thumbnail_url = stripBaseUrl(req.body.thumbnail_url, req);
     }
 
     const updated = await drawingModel.update(req.params.id, fields);

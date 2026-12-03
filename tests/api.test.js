@@ -85,8 +85,28 @@ describe('ColourPop API', () => {
     assert.equal(res.status, 200);
     const body = await res.json();
     assert.equal(body.data.drawing.title, 'Moon Glow');
-    assert.ok(body.data.drawing.line_art_url);
-    assert.ok(body.data.drawing.reference_image_url);
+    assert.equal(
+      body.data.drawing.line_art_url,
+      `${baseUrl}/assets/samples/moon-glow-line-art.png`
+    );
+    assert.equal(
+      body.data.drawing.reference_image_url,
+      `${baseUrl}/assets/samples/moon-glow-reference.png`
+    );
+
+    // Behind a reverse proxy (e.g. Render), X-Forwarded-Proto/Host auto-sets base URL
+    const fwdRes = await fetch(`${baseUrl}/api/v1/user/drawings/10`, {
+      headers: {
+        'X-Forwarded-Proto': 'https',
+        'X-Forwarded-Host': 'artcanvas-colorpop.onrender.com',
+      },
+    });
+    assert.equal(fwdRes.status, 200);
+    const fwdBody = await fwdRes.json();
+    assert.equal(
+      fwdBody.data.drawing.line_art_url,
+      'https://artcanvas-colorpop.onrender.com/uploads/drawings/line-art/mermaid-dolphin-line-art.png'
+    );
   });
 
   it('GET /api/v1/user/drawings/3 masks Pro URLs for free users & handles invalid IDs', async () => {
@@ -344,6 +364,33 @@ describe('ColourPop API', () => {
     );
     const homeAfterBody = await homeAfterAdmin.json();
     assert.equal(homeAfterBody.data.changed, true);
+
+    // Passing a full local/app URL stores only the relative path in DB, while GET resolves baseUrl
+    const drawingModel = require('../src/models/drawingModel');
+    const relRes = await fetch(`${baseUrl}/api/v1/admin/drawings`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        title: 'Relative Path Check',
+        category_id: 2,
+        line_art_url: `${baseUrl}/uploads/drawings/line-art/rel-check.png`,
+        reference_image_url: 'https://artcanvas-colorpop.onrender.com/uploads/drawings/reference/rel-check.png',
+        is_pro: false,
+      }),
+    });
+    assert.equal(relRes.status, 201);
+    const relBody = await relRes.json();
+    const stored = await drawingModel.findById(relBody.data.drawing.id);
+    assert.equal(stored.line_art_url, '/uploads/drawings/line-art/rel-check.png');
+    assert.equal(stored.reference_image_url, '/uploads/drawings/reference/rel-check.png');
+    assert.equal(
+      relBody.data.drawing.line_art_url,
+      `${baseUrl}/uploads/drawings/line-art/rel-check.png`
+    );
+    await drawingModel.remove(relBody.data.drawing.id);
   });
 
   it('POST /api/v1/user/auth/google creates, signs in, and links Google users', async () => {

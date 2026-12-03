@@ -1,6 +1,7 @@
 const drawingModel = require('../../models/drawingModel');
 const postModel = require('../../models/postModel');
 const { uploadFile } = require('../../utils/storage');
+const { stripBaseUrl } = require('../../utils/url');
 const { success, error } = require('../../utils/response');
 
 async function createPost(req, res, next) {
@@ -21,7 +22,7 @@ async function createPost(req, res, next) {
 
     const imageUrl = req.file
       ? await uploadFile(req.file, `users/${req.user.id}/posts`)
-      : post_image_url;
+      : stripBaseUrl(post_image_url, req);
 
     if (!imageUrl) {
       return error(res, 'post_image file or post_image_url is required', 422);

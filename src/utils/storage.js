@@ -2,7 +2,6 @@ const fs = require('fs');
 const path = require('path');
 const { Upload } = require('@aws-sdk/lib-storage');
 const { v4: uuidv4 } = require('uuid');
-const env = require('../config/env');
 const { s3Client, isS3Configured, bucket, region, publicUrl } = require('../config/s3');
 
 const UPLOADS_ROOT = path.resolve(process.cwd(), 'uploads');
@@ -39,7 +38,7 @@ async function uploadFile(file, folder = 'general') {
   const targetDir = path.join(UPLOADS_ROOT, folder);
   fs.mkdirSync(targetDir, { recursive: true });
   fs.writeFileSync(path.join(targetDir, filename), file.buffer);
-  return `${env.appUrl}/uploads/${key}`;
+  return `/uploads/${key}`;
 }
 
 module.exports = { uploadFile, UPLOADS_ROOT };
