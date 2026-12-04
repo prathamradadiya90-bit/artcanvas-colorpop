@@ -225,7 +225,9 @@ async function getProfileCounts(userId) {
          (SELECT COUNT(*)::int FROM posts WHERE user_id = $1) AS posts_count,
          (SELECT COUNT(*)::int FROM user_library WHERE user_id = $1) AS drawings_count,
          (SELECT COUNT(*)::int FROM favorites WHERE user_id = $1) AS favorites_count,
-         (SELECT COALESCE(SUM(like_count), 0)::int FROM posts WHERE user_id = $1) AS likes_count`,
+         (SELECT COALESCE(SUM(like_count), 0)::int FROM posts WHERE user_id = $1) AS likes_count,
+         (SELECT COUNT(*)::int FROM user_follows WHERE following_id = $1) AS followers_count,
+         (SELECT COUNT(*)::int FROM user_follows WHERE follower_id = $1) AS following_count`,
       [numUserId]
     );
     return rows[0];
@@ -236,12 +238,17 @@ async function getProfileCounts(userId) {
   const drawingsCount = (store.user_library || []).filter((l) => l.user_id === numUserId).length;
   const favoritesCount = (store.favorites || []).filter((f) => f.user_id === numUserId).length;
   const likesCount = posts.reduce((sum, p) => sum + (p.like_count || 0), 0);
+  const follows = store.user_follows || [];
+  const followersCount = follows.filter((f) => f.following_id === numUserId).length;
+  const followingCount = follows.filter((f) => f.follower_id === numUserId).length;
 
   return {
     posts_count: posts.length,
     drawings_count: drawingsCount,
     favorites_count: favoritesCount,
     likes_count: likesCount,
+    followers_count: followersCount,
+    following_count: followingCount,
   };
 }
 

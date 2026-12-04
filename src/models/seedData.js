@@ -39,6 +39,7 @@ function createSeedState() {
       comments: 0,
       comment_likes: 0,
       notifications: 0,
+      user_follows: 0,
       favorites: 0,
     },
     users: [
@@ -336,6 +337,7 @@ function createSeedState() {
     comments: [],
     comment_likes: [],
     notifications: [],
+    user_follows: [],
     favorites: [],
   };
 }

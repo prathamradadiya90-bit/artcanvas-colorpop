@@ -138,13 +138,25 @@ CREATE TABLE IF NOT EXISTS notifications (
     id SERIAL PRIMARY KEY,
     recipient_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     actor_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    type VARCHAR(30) NOT NULL CHECK (type IN ('post_like', 'post_comment', 'comment_reply', 'comment_like')),
+    type VARCHAR(30) NOT NULL CHECK (type IN ('post_like', 'post_comment', 'comment_reply', 'comment_like', 'follow')),
     post_id INT REFERENCES posts(id) ON DELETE CASCADE,
     drawing_id INT REFERENCES drawings(id) ON DELETE CASCADE,
     comment_id INT REFERENCES comments(id) ON DELETE CASCADE,
     preview_text TEXT,
     is_read BOOLEAN NOT NULL DEFAULT false,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+ALTER TABLE notifications DROP CONSTRAINT IF EXISTS notifications_type_check;
+ALTER TABLE notifications ADD CONSTRAINT notifications_type_check CHECK (type IN ('post_like', 'post_comment', 'comment_reply', 'comment_like', 'follow'));
+
+CREATE TABLE IF NOT EXISTS user_follows (
+    id SERIAL PRIMARY KEY,
+    follower_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    following_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (follower_id, following_id),
+    CHECK (follower_id <> following_id)
 );
 
 CREATE TABLE IF NOT EXISTS post_likes (
@@ -172,3 +184,5 @@ CREATE INDEX IF NOT EXISTS idx_user_library_user ON user_library (user_id);
 CREATE INDEX IF NOT EXISTS idx_comments_target ON comments (target_type, target_id, created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_comments_parent ON comments (parent_comment_id, created_at ASC, id ASC);
 CREATE INDEX IF NOT EXISTS idx_notifications_recipient ON notifications (recipient_id, is_read, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_user_follows_follower ON user_follows (follower_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_user_follows_following ON user_follows (following_id, created_at DESC);

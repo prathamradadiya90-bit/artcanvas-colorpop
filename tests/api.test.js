@@ -1028,6 +1028,106 @@ describe('ART Canvas Draw Paint Color API', () => {
     });
   });
 
+  it('Instagram-style follow, follow notifications, followers/following lists, and follow back', async () => {
+    const meProfile = await (
+      await fetch(`${baseUrl}/api/v1/user/profile`, {
+        headers: { Authorization: `Bearer ${userToken}` },
+      })
+    ).json();
+    const userId = meProfile.data.user.id;
+
+    // Self-follow rejected -> 400
+    const selfFollowRes = await fetch(`${baseUrl}/api/v1/user/users/${userId}/follow`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    assert.equal(selfFollowRes.status, 400);
+
+    // Admin (id 1) follows userToken
+    const followRes = await fetch(`${baseUrl}/api/v1/user/users/${userId}/follow`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(followRes.status, 200);
+    const followBody = await followRes.json();
+    assert.equal(followBody.data.following, true);
+    assert.equal(followBody.data.is_following, true);
+    assert.equal(followBody.data.followers_count, 1);
+
+    // userToken sees follow notification with actor_is_following: false (can Follow Back)
+    const notifsRes = await fetch(`${baseUrl}/api/v1/user/notifications`, {
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    assert.equal(notifsRes.status, 200);
+    const followNotif = (await notifsRes.json()).data.notifications.find(
+      (n) => n.type === 'follow' && n.actor_id === 1
+    );
+    assert.ok(followNotif);
+    assert.equal(followNotif.message, 'started following you');
+    assert.equal(followNotif.actor_is_following, false);
+    assert.equal(followNotif.actor_is_followed_by, true);
+
+    // userToken checks followers list & follows back
+    const followersRes = await fetch(`${baseUrl}/api/v1/user/users/${userId}/followers`, {
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    assert.equal(followersRes.status, 200);
+    const followersBody = await followersRes.json();
+    assert.equal(followersBody.data.total, 1);
+    assert.equal(followersBody.data.users[0].id, 1);
+    assert.equal(followersBody.data.users[0].is_following, false);
+
+    // Follow back via toggle
+    const followBackRes = await fetch(`${baseUrl}/api/v1/user/users/1/follow/toggle`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    assert.equal(followBackRes.status, 200);
+    const followBackBody = await followBackRes.json();
+    assert.equal(followBackBody.data.following, true);
+    assert.equal(followBackBody.data.is_followed_by, true);
+
+    // Notification now reflects actor_is_following: true
+    const afterFollowBackNotifs = await (
+      await fetch(`${baseUrl}/api/v1/user/notifications`, {
+        headers: { Authorization: `Bearer ${userToken}` },
+      })
+    ).json();
+    const updatedFollowNotif = afterFollowBackNotifs.data.notifications.find(
+      (n) => n.type === 'follow' && n.actor_id === 1
+    );
+    assert.equal(updatedFollowNotif.actor_is_following, true);
+
+    // Public user profile & own profile counts reflect followers/following
+    const pubProfileRes = await fetch(`${baseUrl}/api/v1/user/users/1`, {
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    assert.equal(pubProfileRes.status, 200);
+    const pubProfileBody = await pubProfileRes.json();
+    assert.equal(pubProfileBody.data.is_following, true);
+    assert.equal(pubProfileBody.data.is_followed_by, true);
+    assert.equal(pubProfileBody.data.counts.followers_count, 1);
+    assert.equal(pubProfileBody.data.counts.following_count, 1);
+
+    // Unfollow cleans up follow & notification
+    const unfollowRes = await fetch(`${baseUrl}/api/v1/user/users/${userId}/follow`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(unfollowRes.status, 200);
+    assert.equal((await unfollowRes.json()).data.following, false);
+
+    const afterUnfollowNotifs = await (
+      await fetch(`${baseUrl}/api/v1/user/notifications`, {
+        headers: { Authorization: `Bearer ${userToken}` },
+      })
+    ).json();
+    assert.equal(
+      afterUnfollowNotifs.data.notifications.some((n) => n.type === 'follow' && n.actor_id === 1),
+      false
+    );
+  });
+
   it('DELETE library item and admin drawing', async () => {
     const delLib = await fetch(`${baseUrl}/api/v1/user/library/${createdLibraryId}`, {
       method: 'DELETE',

@@ -6,9 +6,10 @@ const MESSAGE_BY_TYPE = {
   post_comment: 'commented on your post',
   comment_reply: 'replied to your comment',
   comment_like: 'liked your comment',
+  follow: 'started following you',
 };
 
-const LIKE_TYPES = new Set(['post_like', 'comment_like']);
+const LIKE_TYPES = new Set(['post_like', 'comment_like', 'follow']);
 
 function ensureJsonCollections(store) {
   store.notifications = store.notifications || [];
@@ -22,6 +23,13 @@ function formatJsonNotification(notif, store) {
   const drawing = notif.drawing_id
     ? (store.drawings || []).find((d) => d.id === notif.drawing_id)
     : null;
+  const follows = store.user_follows || [];
+  const actorIsFollowing = follows.some(
+    (f) => f.follower_id === notif.recipient_id && f.following_id === notif.actor_id
+  );
+  const actorIsFollowedBy = follows.some(
+    (f) => f.follower_id === notif.actor_id && f.following_id === notif.recipient_id
+  );
 
   return {
     ...notif,
@@ -29,6 +37,8 @@ function formatJsonNotification(notif, store) {
     actor_name: actor ? actor.name : null,
     actor_username: actor ? actor.username || null : null,
     actor_avatar_url: actor ? actor.avatar_url : null,
+    actor_is_following: actorIsFollowing,
+    actor_is_followed_by: actorIsFollowedBy,
     post_image_url: post ? post.post_image_url : null,
     drawing_title: drawing ? drawing.title : null,
     drawing_thumbnail_url: drawing ? drawing.thumbnail_url : null,
@@ -39,6 +49,8 @@ function formatPgNotification(row) {
   return {
     ...row,
     message: MESSAGE_BY_TYPE[row.type] || 'interacted with your content',
+    actor_is_following: Boolean(row.actor_is_following),
+    actor_is_followed_by: Boolean(row.actor_is_followed_by),
     is_read: Boolean(row.is_read),
   };
 }
@@ -182,6 +194,14 @@ async function listForUser(userId, { limit = 30, offset = 0, unreadOnly = false 
                 u.name AS actor_name,
                 u.username AS actor_username,
                 u.avatar_url AS actor_avatar_url,
+                EXISTS (
+                  SELECT 1 FROM user_follows uf
+                  WHERE uf.follower_id = n.recipient_id AND uf.following_id = n.actor_id
+                ) AS actor_is_following,
+                EXISTS (
+                  SELECT 1 FROM user_follows uf
+                  WHERE uf.follower_id = n.actor_id AND uf.following_id = n.recipient_id
+                ) AS actor_is_followed_by,
                 p.post_image_url AS post_image_url,
                 d.title AS drawing_title,
                 d.thumbnail_url AS drawing_thumbnail_url

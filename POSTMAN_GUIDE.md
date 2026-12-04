@@ -180,10 +180,10 @@ Delete your own post comment or reply.
 
 ## 6. Notifications (Instagram-style Activity Feed)
 
-Covers `post_like`, `post_comment`, `comment_reply`, and `comment_like` events.
+Covers `post_like`, `post_comment`, `comment_reply`, `comment_like`, and `follow` events.
 
 ### `GET {{base_url}}/api/v1/user/notifications`
-List notifications with actor info (`actor_name`, `actor_username`, `actor_avatar_url`), `message`, post/drawing metadata, and `unread_count`.
+List notifications with actor info (`actor_name`, `actor_username`, `actor_avatar_url`), `actor_is_following` (whether you already follow back), `actor_is_followed_by`, `message`, post/drawing metadata, and `unread_count`.
 - **Headers**: `Authorization: Bearer {{token}}`
 - **Query** *(optional)*: `limit=30&offset=0&unread_only=true`
 
@@ -210,7 +210,7 @@ Mark a single notification as read.
 ## 7. Profile & Username (Instagram-style)
 
 ### `GET {{base_url}}/api/v1/user/profile`
-Get current user (`name`, unique `username`, `bio`, `avatar_url`, `is_pro`) + live `counts` (`posts_count`, `drawings_count`, `favorites_count`, `likes_count`).
+Get current user (`name`, unique `username`, `bio`, `avatar_url`, `is_pro`) + live `counts` (`posts_count`, `drawings_count`, `favorites_count`, `likes_count`, `followers_count`, `following_count`).
 - **Headers**: `Authorization: Bearer {{token}}`
 
 ### `GET {{base_url}}/api/v1/user/profile/check-username`
@@ -226,6 +226,36 @@ Update profile *(also supports `PUT`)*.
   - `username`: `demo.artist_1` *(unique, 3–30 chars, lowercase `a-z`, `0-9`, `.`, `_`)*
   - `bio`: `Digital painter & mandala lover` *(max 150 chars; `""` or `null` clears it)*
   - `avatar`: *(File, optional)*
+
+---
+
+## 8. Follow, Followers, Following & Public Profiles (Instagram-style)
+
+### `GET {{base_url}}/api/v1/user/users/:id`
+Get any user's public profile (`id`, `name`, `username`, `bio`, `avatar_url`, `is_pro`), live `counts` (`followers_count`, `following_count`, `posts_count`, `likes_count`), `is_following`, and `is_followed_by`.
+- **Headers** *(optional)*: `Authorization: Bearer {{token}}`
+
+### `POST {{base_url}}/api/v1/user/users/:id/follow`
+Follow a user (or follow back from notifications/followers list). Sends a `follow` notification to `:id`.
+- **Headers**: `Authorization: Bearer {{token}}`
+
+### `DELETE {{base_url}}/api/v1/user/users/:id/follow`
+Unfollow a user.
+- **Headers**: `Authorization: Bearer {{token}}`
+
+### `POST {{base_url}}/api/v1/user/users/:id/follow/toggle`
+Toggle follow/unfollow on a user.
+- **Headers**: `Authorization: Bearer {{token}}`
+
+### `GET {{base_url}}/api/v1/user/users/:id/followers`
+List a user's followers (each user includes `is_following` and `is_followed_by` so UI can show **Follow Back** or **Following**).
+- **Headers** *(optional)*: `Authorization: Bearer {{token}}`
+- **Query** *(optional)*: `limit=30&offset=0`
+
+### `GET {{base_url}}/api/v1/user/users/:id/following`
+List users that `:id` is following.
+- **Headers** *(optional)*: `Authorization: Bearer {{token}}`
+- **Query** *(optional)*: `limit=30&offset=0`
 
 ---
 
