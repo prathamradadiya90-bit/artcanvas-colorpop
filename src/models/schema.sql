@@ -1,12 +1,14 @@
 CREATE TABLE IF NOT EXISTS users (
     id SERIAL PRIMARY KEY,
     name VARCHAR(120) NOT NULL,
+    username VARCHAR(30),
     email VARCHAR(255) UNIQUE NOT NULL,
     password_hash TEXT,
     google_id VARCHAR(255) UNIQUE,
     auth_provider VARCHAR(30) NOT NULL DEFAULT 'local',
     role VARCHAR(20) NOT NULL DEFAULT 'user',
     avatar_url TEXT,
+    bio TEXT,
     is_pro BOOLEAN NOT NULL DEFAULT false,
     trial_ends_at TIMESTAMP,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -14,8 +16,11 @@ CREATE TABLE IF NOT EXISTS users (
 );
 
 ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS username VARCHAR(30);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS bio TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS google_id VARCHAR(255) UNIQUE;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS auth_provider VARCHAR(30) NOT NULL DEFAULT 'local';
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_unique ON users (LOWER(username)) WHERE username IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS categories (
     id SERIAL PRIMARY KEY,
@@ -29,8 +34,6 @@ CREATE TABLE IF NOT EXISTS categories (
 ALTER TABLE categories ADD COLUMN IF NOT EXISTS slug VARCHAR(120);
 ALTER TABLE categories ADD COLUMN IF NOT EXISTS display_order INT NOT NULL DEFAULT 0;
 ALTER TABLE categories ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP;
-
-ALTER TABLE drawings ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP;
 
 CREATE TABLE IF NOT EXISTS catalog_meta (
     key VARCHAR(50) PRIMARY KEY,
@@ -51,14 +54,21 @@ CREATE TABLE IF NOT EXISTS drawings (
     is_pro BOOLEAN NOT NULL DEFAULT false,
     likes_count INT NOT NULL DEFAULT 0,
     views_count INT NOT NULL DEFAULT 0,
+    comments_count INT NOT NULL DEFAULT 0,
     is_active BOOLEAN NOT NULL DEFAULT true,
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+ALTER TABLE drawings ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE drawings ADD COLUMN IF NOT EXISTS comments_count INT NOT NULL DEFAULT 0;
 
 CREATE TABLE IF NOT EXISTS user_library (
     id SERIAL PRIMARY KEY,
     user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    drawing_id INT NOT NULL REFERENCES drawings(id) ON DELETE CASCADE,
+    drawing_id INT REFERENCES drawings(id) ON DELETE CASCADE,
+    title VARCHAR(255),
+    reference_image_url TEXT,
     colored_image_url TEXT,
     fill_data JSONB NOT NULL DEFAULT '{}'::jsonb,
     is_completed BOOLEAN NOT NULL DEFAULT false,
@@ -66,6 +76,10 @@ CREATE TABLE IF NOT EXISTS user_library (
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE (user_id, drawing_id)
 );
+
+ALTER TABLE user_library ALTER COLUMN drawing_id DROP NOT NULL;
+ALTER TABLE user_library ADD COLUMN IF NOT EXISTS title VARCHAR(255);
+ALTER TABLE user_library ADD COLUMN IF NOT EXISTS reference_image_url TEXT;
 
 CREATE TABLE IF NOT EXISTS subscriptions (
     id SERIAL PRIMARY KEY,
@@ -82,10 +96,54 @@ CREATE TABLE IF NOT EXISTS subscriptions (
 CREATE TABLE IF NOT EXISTS posts (
     id SERIAL PRIMARY KEY,
     user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    drawing_id INT NOT NULL REFERENCES drawings(id) ON DELETE CASCADE,
+    drawing_id INT REFERENCES drawings(id) ON DELETE CASCADE,
+    reference_image_url TEXT,
     post_image_url TEXT NOT NULL,
     caption TEXT,
     like_count INT NOT NULL DEFAULT 0,
+    comments_count INT NOT NULL DEFAULT 0,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+ALTER TABLE posts ALTER COLUMN drawing_id DROP NOT NULL;
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS reference_image_url TEXT;
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS comments_count INT NOT NULL DEFAULT 0;
+
+CREATE TABLE IF NOT EXISTS comments (
+    id SERIAL PRIMARY KEY,
+    target_type VARCHAR(20) NOT NULL CHECK (target_type IN ('drawing', 'post')),
+    target_id INT NOT NULL,
+    user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    parent_comment_id INT REFERENCES comments(id) ON DELETE CASCADE,
+    content TEXT NOT NULL,
+    likes_count INT NOT NULL DEFAULT 0,
+    replies_count INT NOT NULL DEFAULT 0,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+ALTER TABLE comments ADD COLUMN IF NOT EXISTS parent_comment_id INT REFERENCES comments(id) ON DELETE CASCADE;
+ALTER TABLE comments ADD COLUMN IF NOT EXISTS likes_count INT NOT NULL DEFAULT 0;
+ALTER TABLE comments ADD COLUMN IF NOT EXISTS replies_count INT NOT NULL DEFAULT 0;
+
+CREATE TABLE IF NOT EXISTS comment_likes (
+    id SERIAL PRIMARY KEY,
+    user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    comment_id INT NOT NULL REFERENCES comments(id) ON DELETE CASCADE,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (user_id, comment_id)
+);
+
+CREATE TABLE IF NOT EXISTS notifications (
+    id SERIAL PRIMARY KEY,
+    recipient_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    actor_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    type VARCHAR(30) NOT NULL CHECK (type IN ('post_like', 'post_comment', 'comment_reply', 'comment_like')),
+    post_id INT REFERENCES posts(id) ON DELETE CASCADE,
+    drawing_id INT REFERENCES drawings(id) ON DELETE CASCADE,
+    comment_id INT REFERENCES comments(id) ON DELETE CASCADE,
+    preview_text TEXT,
+    is_read BOOLEAN NOT NULL DEFAULT false,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -111,3 +169,6 @@ CREATE INDEX IF NOT EXISTS idx_posts_drawing_popular ON posts (drawing_id, like_
 CREATE INDEX IF NOT EXISTS idx_posts_user ON posts (user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_favorites_user ON favorites (user_id);
 CREATE INDEX IF NOT EXISTS idx_user_library_user ON user_library (user_id);
+CREATE INDEX IF NOT EXISTS idx_comments_target ON comments (target_type, target_id, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_comments_parent ON comments (parent_comment_id, created_at ASC, id ASC);
+CREATE INDEX IF NOT EXISTS idx_notifications_recipient ON notifications (recipient_id, is_read, created_at DESC, id DESC);

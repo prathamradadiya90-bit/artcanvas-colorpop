@@ -2,6 +2,9 @@ const userModel = require('../../models/userModel');
 const { uploadFile } = require('../../utils/storage');
 const { success, error } = require('../../utils/response');
 
+const MAX_NAME_LENGTH = 60;
+const MAX_BIO_LENGTH = 150;
+
 async function getProfile(req, res, next) {
   try {
     const counts = await userModel.getProfileCounts(req.user.id);
@@ -14,8 +17,29 @@ async function getProfile(req, res, next) {
 async function updateProfile(req, res, next) {
   try {
     const fields = {};
-    if (req.body.name) {
-      fields.name = req.body.name.trim();
+    if (req.body.name !== undefined) {
+      const trimmedName = typeof req.body.name === 'string' ? req.body.name.trim() : '';
+      if (!trimmedName) {
+        return error(res, 'Name cannot be empty', 400);
+      }
+      if (trimmedName.length > MAX_NAME_LENGTH) {
+        return error(res, `Name must be at most ${MAX_NAME_LENGTH} characters`, 400);
+      }
+      fields.name = trimmedName;
+    }
+    if (req.body.username !== undefined) {
+      fields.username = req.body.username;
+    }
+    if (req.body.bio !== undefined) {
+      if (req.body.bio === null || String(req.body.bio).trim() === '') {
+        fields.bio = null;
+      } else {
+        const trimmedBio = String(req.body.bio).trim();
+        if (trimmedBio.length > MAX_BIO_LENGTH) {
+          return error(res, `Bio must be at most ${MAX_BIO_LENGTH} characters`, 400);
+        }
+        fields.bio = trimmedBio;
+      }
     }
     if (req.file) {
       fields.avatar_url = await uploadFile(req.file, `users/${req.user.id}/avatar`);
@@ -32,4 +56,13 @@ async function updateProfile(req, res, next) {
   }
 }
 
-module.exports = { getProfile, updateProfile };
+async function checkUsername(req, res, next) {
+  try {
+    const result = await userModel.isUsernameAvailable(req.query.username, req.user.id);
+    return success(res, result);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+module.exports = { getProfile, updateProfile, checkUsername };

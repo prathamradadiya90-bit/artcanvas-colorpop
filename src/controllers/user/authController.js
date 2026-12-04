@@ -64,6 +64,11 @@ async function googleSignIn(req, res, next) {
         if (!existingByEmail.avatar_url && payload.picture) {
           updates.avatar_url = payload.picture;
         }
+        if (!existingByEmail.username) {
+          updates.username = await userModel.generateUniqueUsername(
+            existingByEmail.email.split('@')[0] || existingByEmail.name
+          );
+        }
         user = await userModel.update(existingByEmail.id, updates);
       } else {
         isNewUser = true;

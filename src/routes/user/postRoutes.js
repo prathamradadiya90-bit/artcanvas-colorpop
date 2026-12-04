@@ -2,12 +2,29 @@ const express = require('express');
 const { authenticate, optionalAuth } = require('../../middleware/auth');
 const upload = require('../../middleware/upload');
 const postController = require('../../controllers/user/postController');
+const { makeCommentHandlers } = require('../../controllers/user/commentController');
 
 const router = express.Router();
+const postComments = makeCommentHandlers('post');
 
 router.get('/', optionalAuth, postController.listPosts);
+router.get('/:id/recreate', optionalAuth, postController.recreateFromPost);
+router.get('/:id/comments', optionalAuth, postComments.listComments);
+router.post('/:id/comments', authenticate, postComments.addComment);
+router.get('/:id/comments/:commentId/replies', optionalAuth, postComments.listReplies);
+router.post('/:id/comments/:commentId/replies', authenticate, postComments.addReply);
+router.post('/:id/comments/:commentId/like', authenticate, postComments.toggleCommentLike);
+router.delete('/:id/comments/:commentId', authenticate, postComments.deleteComment);
 router.get('/:id', optionalAuth, postController.getPostById);
-router.post('/', authenticate, upload.single('post_image'), postController.createPost);
+router.post(
+  '/',
+  authenticate,
+  upload.fields([
+    { name: 'post_image', maxCount: 1 },
+    { name: 'reference_image', maxCount: 1 },
+  ]),
+  postController.createPost
+);
 router.delete('/:id', authenticate, postController.deletePost);
 router.post('/:id/like', authenticate, postController.toggleLike);
 router.get('/:id/like', authenticate, postController.toggleLike);

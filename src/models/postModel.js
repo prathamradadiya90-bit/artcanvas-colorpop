@@ -1,41 +1,55 @@
 const db = require('../config/db');
 const { parsePositiveInt, parsePagination } = require('../utils/params');
+const notificationModel = require('./notificationModel');
 
 function ensureJsonCollections(store) {
   store.posts = store.posts || [];
   store.post_likes = store.post_likes || [];
+  store.comments = store.comments || [];
   store.counters.posts = store.counters.posts || 0;
   store.counters.post_likes = store.counters.post_likes || 0;
+  store.counters.comments = store.counters.comments || 0;
 }
 
 function enrichJsonPost(post, store, currentUserId) {
   const user = store.users.find((u) => u.id === post.user_id);
-  const drawing = store.drawings.find((d) => d.id === post.drawing_id);
+  const drawing = post.drawing_id ? store.drawings.find((d) => d.id === post.drawing_id) : null;
   const cat = drawing ? store.categories.find((c) => c.id === drawing.category_id) : null;
   const isLiked = currentUserId
     ? store.post_likes.some((l) => l.post_id === post.id && l.user_id === Number(currentUserId))
     : false;
+  const refUrl = drawing ? drawing.reference_image_url : post.reference_image_url || null;
 
   return {
     ...post,
+    comments_count: post.comments_count || 0,
     user_name: user ? user.name : null,
+    username: user ? user.username || null : null,
     user_avatar_url: user ? user.avatar_url : null,
-    drawing_title: drawing ? drawing.title : null,
+    drawing_title: drawing ? drawing.title : refUrl ? 'Custom Reference' : null,
+    drawing_thumbnail_url: drawing ? drawing.thumbnail_url : refUrl,
+    drawing_line_art_url: drawing ? drawing.line_art_url : null,
+    drawing_reference_image_url: refUrl,
+    drawing_is_pro: drawing ? Boolean(drawing.is_pro) : false,
+    drawing_is_active: drawing ? Boolean(drawing.is_active) : Boolean(refUrl),
+    category_id: drawing ? drawing.category_id : null,
     category_name: cat ? cat.name : null,
+    category_slug: cat ? cat.slug : null,
     is_liked: isLiked,
   };
 }
 
-async function create({ userId, drawingId, postImageUrl, caption = null }) {
+async function create({ userId, drawingId = null, referenceImageUrl = null, postImageUrl, caption = null }) {
   const numUserId = Number(userId);
-  const numDrawingId = parsePositiveInt(drawingId, 'drawing_id');
+  const numDrawingId = drawingId ? parsePositiveInt(drawingId, 'drawing_id') : null;
+  const cleanRefUrl = referenceImageUrl || null;
 
   if (db.getMode() === 'postgres') {
     const { rows } = await db.getPool().query(
-      `INSERT INTO posts (user_id, drawing_id, post_image_url, caption)
-       VALUES ($1, $2, $3, $4)
+      `INSERT INTO posts (user_id, drawing_id, reference_image_url, post_image_url, caption)
+       VALUES ($1, $2, $3, $4, $5)
        RETURNING id`,
-      [numUserId, numDrawingId, postImageUrl, caption]
+      [numUserId, numDrawingId, cleanRefUrl, postImageUrl, caption]
     );
     return findById(rows[0].id, numUserId);
   }
@@ -47,9 +61,11 @@ async function create({ userId, drawingId, postImageUrl, caption = null }) {
     id: store.counters.posts,
     user_id: numUserId,
     drawing_id: numDrawingId,
+    reference_image_url: cleanRefUrl,
     post_image_url: postImageUrl,
     caption,
     like_count: 0,
+    comments_count: 0,
     created_at: new Date().toISOString(),
   };
   store.posts.push(post);
@@ -106,17 +122,25 @@ async function findAll({
     const { rows } = await db.getPool().query(
       `SELECT p.*,
               u.name AS user_name,
+              u.username AS username,
               u.avatar_url AS user_avatar_url,
-              d.title AS drawing_title,
+              COALESCE(d.title, CASE WHEN p.reference_image_url IS NOT NULL THEN 'Custom Reference' ELSE NULL END) AS drawing_title,
+              COALESCE(d.thumbnail_url, p.reference_image_url) AS drawing_thumbnail_url,
+              d.line_art_url AS drawing_line_art_url,
+              COALESCE(d.reference_image_url, p.reference_image_url) AS drawing_reference_image_url,
+              COALESCE(d.is_pro, false) AS drawing_is_pro,
+              COALESCE(d.is_active, p.reference_image_url IS NOT NULL) AS drawing_is_active,
+              d.category_id AS category_id,
               c.name AS category_name,
+              c.slug AS category_slug,
               EXISTS (
                 SELECT 1 FROM post_likes pl
                 WHERE pl.post_id = p.id AND pl.user_id = $${currentUidIdx}
               ) AS is_liked
        FROM posts p
        JOIN users u ON u.id = p.user_id
-       JOIN drawings d ON d.id = p.drawing_id
-       JOIN categories c ON c.id = d.category_id
+       LEFT JOIN drawings d ON d.id = p.drawing_id
+       LEFT JOIN categories c ON c.id = d.category_id
        ${where}
        ${orderBy}
        LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
@@ -155,17 +179,25 @@ async function findById(id, currentUserId = null) {
     const { rows } = await db.getPool().query(
       `SELECT p.*,
               u.name AS user_name,
+              u.username AS username,
               u.avatar_url AS user_avatar_url,
-              d.title AS drawing_title,
+              COALESCE(d.title, CASE WHEN p.reference_image_url IS NOT NULL THEN 'Custom Reference' ELSE NULL END) AS drawing_title,
+              COALESCE(d.thumbnail_url, p.reference_image_url) AS drawing_thumbnail_url,
+              d.line_art_url AS drawing_line_art_url,
+              COALESCE(d.reference_image_url, p.reference_image_url) AS drawing_reference_image_url,
+              COALESCE(d.is_pro, false) AS drawing_is_pro,
+              COALESCE(d.is_active, p.reference_image_url IS NOT NULL) AS drawing_is_active,
+              d.category_id AS category_id,
               c.name AS category_name,
+              c.slug AS category_slug,
               EXISTS (
                 SELECT 1 FROM post_likes pl
                 WHERE pl.post_id = p.id AND pl.user_id = $2
               ) AS is_liked
        FROM posts p
        JOIN users u ON u.id = p.user_id
-       JOIN drawings d ON d.id = p.drawing_id
-       JOIN categories c ON c.id = d.category_id
+       LEFT JOIN drawings d ON d.id = p.drawing_id
+       LEFT JOIN categories c ON c.id = d.category_id
        WHERE p.id = $1`,
       [numId, currentUserId ? Number(currentUserId) : null]
     );
@@ -183,11 +215,27 @@ async function removeOwned(id, userId) {
   const numUserId = Number(userId);
 
   if (db.getMode() === 'postgres') {
-    const { rowCount } = await db.getPool().query(
-      'DELETE FROM posts WHERE id = $1 AND user_id = $2',
-      [numId, numUserId]
-    );
-    return rowCount > 0;
+    const client = await db.getPool().connect();
+    try {
+      await client.query('BEGIN');
+      const { rowCount } = await client.query(
+        'DELETE FROM posts WHERE id = $1 AND user_id = $2',
+        [numId, numUserId]
+      );
+      if (rowCount > 0) {
+        await client.query(
+          "DELETE FROM comments WHERE target_type = 'post' AND target_id = $1",
+          [numId]
+        );
+      }
+      await client.query('COMMIT');
+      return rowCount > 0;
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
   }
 
   const store = db.getJsonStore();
@@ -196,6 +244,14 @@ async function removeOwned(id, userId) {
   if (idx === -1) return false;
   store.posts.splice(idx, 1);
   store.post_likes = store.post_likes.filter((l) => l.post_id !== numId);
+  const removedCommentIds = new Set(
+    store.comments
+      .filter((c) => c.target_type === 'post' && c.target_id === numId)
+      .map((c) => c.id)
+  );
+  store.comments = store.comments.filter((c) => !removedCommentIds.has(c.id));
+  store.comment_likes = (store.comment_likes || []).filter((l) => !removedCommentIds.has(l.comment_id));
+  store.notifications = (store.notifications || []).filter((n) => n.post_id !== numId);
   db.saveJsonStore();
   return true;
 }
@@ -208,11 +264,16 @@ async function toggleLike(postId, userId) {
     const client = await db.getPool().connect();
     try {
       await client.query('BEGIN');
-      const postCheck = await client.query('SELECT id FROM posts WHERE id = $1 FOR UPDATE', [numPostId]);
+      const postCheck = await client.query(
+        'SELECT id, user_id, drawing_id FROM posts WHERE id = $1 FOR UPDATE',
+        [numPostId]
+      );
       if (postCheck.rowCount === 0) {
         await client.query('ROLLBACK');
         return null;
       }
+      const postOwnerId = postCheck.rows[0].user_id;
+      const postDrawingId = postCheck.rows[0].drawing_id;
 
       const deleted = await client.query(
         'DELETE FROM post_likes WHERE post_id = $1 AND user_id = $2',
@@ -240,6 +301,22 @@ async function toggleLike(postId, userId) {
       }
 
       await client.query('COMMIT');
+      if (liked) {
+        await notificationModel.createNotification({
+          recipientId: postOwnerId,
+          actorId: numUserId,
+          type: 'post_like',
+          postId: numPostId,
+          drawingId: postDrawingId,
+        });
+      } else {
+        await notificationModel.removeLikeNotification({
+          recipientId: postOwnerId,
+          actorId: numUserId,
+          type: 'post_like',
+          postId: numPostId,
+        });
+      }
       return { post_id: numPostId, liked, like_count: updated.rows[0].like_count };
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {});
@@ -275,6 +352,22 @@ async function toggleLike(postId, userId) {
     liked = true;
   }
   db.saveJsonStore();
+  if (liked) {
+    await notificationModel.createNotification({
+      recipientId: post.user_id,
+      actorId: numUserId,
+      type: 'post_like',
+      postId: numPostId,
+      drawingId: post.drawing_id,
+    });
+  } else {
+    await notificationModel.removeLikeNotification({
+      recipientId: post.user_id,
+      actorId: numUserId,
+      type: 'post_like',
+      postId: numPostId,
+    });
+  }
   return { post_id: numPostId, liked, like_count: post.like_count };
 }
 

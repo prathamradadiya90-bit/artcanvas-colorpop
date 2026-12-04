@@ -1,4 +1,5 @@
 const db = require('../config/db');
+const { validateUsername, toBaseUsername } = require('../utils/username');
 
 function sanitizeUser(user) {
   if (!user) return null;
@@ -35,22 +36,88 @@ async function findByGoogleId(googleId) {
   return db.getJsonStore().users.find((u) => u.google_id === googleId) || null;
 }
 
+async function findByUsername(username) {
+  const { valid, username: normalized } = validateUsername(username);
+  if (!valid) return null;
+  if (db.getMode() === 'postgres') {
+    const { rows } = await db.getPool().query(
+      'SELECT * FROM users WHERE LOWER(username) = $1',
+      [normalized]
+    );
+    return rows[0] || null;
+  }
+  return (
+    db.getJsonStore().users.find(
+      (u) => u.username && u.username.toLowerCase() === normalized
+    ) || null
+  );
+}
+
+async function isUsernameAvailable(username, excludeUserId = null) {
+  const check = validateUsername(username);
+  if (!check.valid) {
+    return { available: false, ...check };
+  }
+  const existing = await findByUsername(check.username);
+  const takenByOther = Boolean(
+    existing && (!excludeUserId || existing.id !== Number(excludeUserId))
+  );
+  return {
+    valid: true,
+    username: check.username,
+    available: !takenByOther,
+    reason: takenByOther ? 'Username is already taken' : null,
+  };
+}
+
+async function generateUniqueUsername(seedText) {
+  const base = toBaseUsername(seedText);
+  let candidate = base;
+  let suffix = 1;
+  while (await findByUsername(candidate)) {
+    const tag = `_${suffix}`;
+    candidate = `${base.slice(0, 30 - tag.length)}${tag}`;
+    suffix += 1;
+  }
+  return candidate;
+}
+
 async function create({
   name,
+  username = null,
   email,
   passwordHash = null,
   googleId = null,
   authProvider = 'local',
   avatarUrl = null,
+  bio = null,
   role = 'user',
 }) {
   const normalized = email.trim().toLowerCase();
+  let finalUsername;
+  if (username) {
+    const avail = await isUsernameAvailable(username);
+    if (!avail.valid) {
+      const err = new Error(avail.reason);
+      err.statusCode = 400;
+      throw err;
+    }
+    if (!avail.available) {
+      const err = new Error('Username is already taken');
+      err.statusCode = 409;
+      throw err;
+    }
+    finalUsername = avail.username;
+  } else {
+    finalUsername = await generateUniqueUsername(normalized.split('@')[0] || name);
+  }
+
   if (db.getMode() === 'postgres') {
     const { rows } = await db.getPool().query(
-      `INSERT INTO users (name, email, password_hash, google_id, auth_provider, avatar_url, role)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
+      `INSERT INTO users (name, username, email, password_hash, google_id, auth_provider, avatar_url, bio, role)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
        RETURNING *`,
-      [name.trim(), normalized, passwordHash, googleId, authProvider, avatarUrl, role]
+      [name.trim(), finalUsername, normalized, passwordHash, googleId, authProvider, avatarUrl, bio, role]
     );
     return rows[0];
   }
@@ -60,12 +127,14 @@ async function create({
   const user = {
     id: store.counters.users,
     name: name.trim(),
+    username: finalUsername,
     email: normalized,
     password_hash: passwordHash,
     google_id: googleId,
     auth_provider: authProvider,
     role,
     avatar_url: avatarUrl,
+    bio,
     is_pro: false,
     trial_ends_at: null,
     created_at: now,
@@ -78,36 +147,63 @@ async function create({
 
 async function update(id, fields) {
   const numId = Number(id);
+  const nextFields = { ...fields };
+  if (nextFields.username !== undefined) {
+    const avail = await isUsernameAvailable(nextFields.username, numId);
+    if (!avail.valid) {
+      const err = new Error(avail.reason);
+      err.statusCode = 400;
+      throw err;
+    }
+    if (!avail.available) {
+      const err = new Error('Username is already taken');
+      err.statusCode = 409;
+      throw err;
+    }
+    nextFields.username = avail.username;
+  }
+
   if (db.getMode() === 'postgres') {
-    const allowed = ['name', 'avatar_url', 'is_pro', 'trial_ends_at', 'google_id', 'auth_provider'];
+    const allowed = ['name', 'username', 'avatar_url', 'bio', 'is_pro', 'trial_ends_at', 'google_id', 'auth_provider'];
     const sets = [];
     const values = [];
     let idx = 1;
     for (const key of allowed) {
-      if (fields[key] !== undefined) {
+      if (nextFields[key] !== undefined) {
         sets.push(`${key} = $${idx++}`);
-        values.push(fields[key]);
+        values.push(nextFields[key]);
       }
     }
     if (sets.length === 0) return findById(numId);
     sets.push(`updated_at = CURRENT_TIMESTAMP`);
     values.push(numId);
-    const { rows } = await db.getPool().query(
-      `UPDATE users SET ${sets.join(', ')} WHERE id = $${idx} RETURNING *`,
-      values
-    );
-    return rows[0] || null;
+    try {
+      const { rows } = await db.getPool().query(
+        `UPDATE users SET ${sets.join(', ')} WHERE id = $${idx} RETURNING *`,
+        values
+      );
+      return rows[0] || null;
+    } catch (err) {
+      if (err && err.code === '23505') {
+        const conflict = new Error('Username is already taken');
+        conflict.statusCode = 409;
+        throw conflict;
+      }
+      throw err;
+    }
   }
 
   const store = db.getJsonStore();
   const user = store.users.find((u) => u.id === numId);
   if (!user) return null;
-  if (fields.name !== undefined) user.name = fields.name;
-  if (fields.avatar_url !== undefined) user.avatar_url = fields.avatar_url;
-  if (fields.is_pro !== undefined) user.is_pro = fields.is_pro;
-  if (fields.trial_ends_at !== undefined) user.trial_ends_at = fields.trial_ends_at;
-  if (fields.google_id !== undefined) user.google_id = fields.google_id;
-  if (fields.auth_provider !== undefined) user.auth_provider = fields.auth_provider;
+  if (nextFields.name !== undefined) user.name = nextFields.name;
+  if (nextFields.username !== undefined) user.username = nextFields.username;
+  if (nextFields.avatar_url !== undefined) user.avatar_url = nextFields.avatar_url;
+  if (nextFields.bio !== undefined) user.bio = nextFields.bio;
+  if (nextFields.is_pro !== undefined) user.is_pro = nextFields.is_pro;
+  if (nextFields.trial_ends_at !== undefined) user.trial_ends_at = nextFields.trial_ends_at;
+  if (nextFields.google_id !== undefined) user.google_id = nextFields.google_id;
+  if (nextFields.auth_provider !== undefined) user.auth_provider = nextFields.auth_provider;
   user.updated_at = new Date().toISOString();
   db.saveJsonStore();
   return user;
@@ -154,6 +250,9 @@ module.exports = {
   findByEmail,
   findById,
   findByGoogleId,
+  findByUsername,
+  isUsernameAvailable,
+  generateUniqueUsername,
   create,
   update,
   countAll,

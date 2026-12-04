@@ -4,6 +4,11 @@ const { uploadFile } = require('../../utils/storage');
 const { stripBaseUrl } = require('../../utils/url');
 const { success, error } = require('../../utils/response');
 
+function parseFillData(fillData) {
+  if (!fillData) return {};
+  return typeof fillData === 'string' ? JSON.parse(fillData) : fillData;
+}
+
 async function getLibrary(req, res, next) {
   try {
     const items = await libraryModel.findByUser(req.user.id);
@@ -15,7 +20,10 @@ async function getLibrary(req, res, next) {
 
 async function saveToLibrary(req, res, next) {
   try {
-    const { drawing_id, fill_data, is_completed, colored_image_url } = req.body;
+    const { drawing_id, fill_data, is_completed, colored_image_url, reference_image_url, title, library_id } = req.body;
+    if (!drawing_id && (reference_image_url || library_id)) {
+      return saveReferenceDrawing(req, res, next);
+    }
     if (!drawing_id) {
       return error(res, 'drawing_id is required', 422);
     }
@@ -29,18 +37,17 @@ async function saveToLibrary(req, res, next) {
       return error(res, 'ART Canvas Draw Paint Color Pro subscription required for this drawing', 403);
     }
 
+    const uploadedFile = req.file || (req.files && req.files.colored_image && req.files.colored_image[0]);
     let uploadedUrl = stripBaseUrl(colored_image_url, req) || null;
-    if (req.file) {
-      uploadedUrl = await uploadFile(req.file, `users/${req.user.id}/colored`);
+    if (uploadedFile) {
+      uploadedUrl = await uploadFile(uploadedFile, `users/${req.user.id}/colored`);
     }
 
-    let parsedFillData = {};
-    if (fill_data) {
-      try {
-        parsedFillData = typeof fill_data === 'string' ? JSON.parse(fill_data) : fill_data;
-      } catch (_err) {
-        return error(res, 'Invalid JSON in fill_data', 400);
-      }
+    let parsedFillData;
+    try {
+      parsedFillData = parseFillData(fill_data);
+    } catch (_err) {
+      return error(res, 'Invalid JSON in fill_data', 400);
     }
 
     const entry = await libraryModel.upsert({
@@ -52,6 +59,56 @@ async function saveToLibrary(req, res, next) {
     });
 
     return success(res, { item: entry }, 'Artwork saved to library', 201);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function saveReferenceDrawing(req, res, next) {
+  try {
+    const { library_id, title, reference_image_url, colored_image_url, fill_data, is_completed } = req.body;
+    const refFile = req.files && req.files.reference_image && req.files.reference_image[0];
+    const coloredFile = req.file || (req.files && req.files.colored_image && req.files.colored_image[0]);
+
+    const refUrl = refFile
+      ? await uploadFile(refFile, `users/${req.user.id}/references`)
+      : stripBaseUrl(reference_image_url, req) || null;
+
+    if (!library_id && !refUrl) {
+      return error(res, 'reference_image file or reference_image_url is required', 422);
+    }
+
+    const coloredUrl = coloredFile
+      ? await uploadFile(coloredFile, `users/${req.user.id}/colored`)
+      : stripBaseUrl(colored_image_url, req) || null;
+
+    let parsedFillData;
+    try {
+      parsedFillData = parseFillData(fill_data);
+    } catch (_err) {
+      return error(res, 'Invalid JSON in fill_data', 400);
+    }
+
+    const entry = await libraryModel.saveCustomReference({
+      userId: req.user.id,
+      libraryId: library_id || null,
+      title: title || (library_id ? undefined : 'Custom Reference'),
+      referenceImageUrl: refUrl,
+      coloredImageUrl: coloredUrl,
+      fillData: parsedFillData,
+      isCompleted: is_completed === true || is_completed === 'true',
+    });
+
+    if (!entry) {
+      return error(res, 'Custom reference drawing not found', 404);
+    }
+
+    return success(
+      res,
+      { item: entry },
+      library_id ? 'Reference drawing updated' : 'Reference drawing saved to library',
+      library_id ? 200 : 201
+    );
   } catch (err) {
     return next(err);
   }
@@ -69,4 +126,4 @@ async function deleteFromLibrary(req, res, next) {
   }
 }
 
-module.exports = { getLibrary, saveToLibrary, deleteFromLibrary };
+module.exports = { getLibrary, saveToLibrary, saveReferenceDrawing, deleteFromLibrary };

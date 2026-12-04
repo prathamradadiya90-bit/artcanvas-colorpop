@@ -1,24 +1,10 @@
 const categoryModel = require('../../models/categoryModel');
 const drawingModel = require('../../models/drawingModel');
 const postModel = require('../../models/postModel');
+const commentModel = require('../../models/commentModel');
 const catalogMetaModel = require('../../models/catalogMetaModel');
+const { formatDrawingForUser, formatPostForUser } = require('../../utils/formatters');
 const { success, error } = require('../../utils/response');
-
-function formatDrawingForUser(drawing, isProUser) {
-  const isLocked = Boolean(drawing.is_pro && !isProUser);
-  if (isLocked) {
-    return {
-      ...drawing,
-      line_art_url: null,
-      reference_image_url: null,
-      is_locked: true,
-    };
-  }
-  return {
-    ...drawing,
-    is_locked: false,
-  };
-}
 
 async function listCategories(req, res, next) {
   try {
@@ -73,9 +59,18 @@ async function getTrending(req, res, next) {
   try {
     const limit = Number(req.query.limit) || 20;
     const isProUser = Boolean(req.user && req.user.is_pro);
+    const currentUserId = req.user ? req.user.id : null;
     const drawings = await drawingModel.findAll({ sort: 'trending', limit });
+    const recentCommentsMap = await commentModel.getRecentByTargets({
+      targetType: 'drawing',
+      targetIds: drawings.map((d) => d.id),
+      currentUserId,
+    });
 
-    const data = drawings.map((d) => formatDrawingForUser(d, isProUser));
+    const data = drawings.map((d) => ({
+      ...formatDrawingForUser(d, isProUser),
+      recent_comments: recentCommentsMap.get(d.id) || [],
+    }));
 
     return success(res, { drawings: data });
   } catch (err) {
@@ -94,21 +89,39 @@ async function getDrawingById(req, res, next) {
     const isProUser = Boolean(req.user && req.user.is_pro);
     const currentUserId = req.user ? req.user.id : null;
 
-    const recommendedPosts = await postModel.findAll({
-      drawingId: drawing.id,
-      excludeUserId: currentUserId,
+    const [recommendedPosts, recentDrawingComments] = await Promise.all([
+      postModel.findAll({
+        drawingId: drawing.id,
+        excludeUserId: currentUserId,
+        currentUserId,
+        sort: 'popular',
+        limit: 10,
+        offset: 0,
+      }),
+      commentModel.getRecentByTargets({
+        targetType: 'drawing',
+        targetIds: [drawing.id],
+        currentUserId,
+      }),
+    ]);
+
+    const recentPostComments = await commentModel.getRecentByTargets({
+      targetType: 'post',
+      targetIds: recommendedPosts.map((p) => p.id),
       currentUserId,
-      sort: 'popular',
-      limit: 10,
-      offset: 0,
     });
 
     return success(res, {
-      drawing: formatDrawingForUser(
-        { ...drawing, views_count: drawing.views_count + 1 },
-        isProUser
+      drawing: {
+        ...formatDrawingForUser(
+          { ...drawing, views_count: drawing.views_count + 1 },
+          isProUser
+        ),
+        recent_comments: recentDrawingComments.get(drawing.id) || [],
+      },
+      recommended_posts: recommendedPosts.map((p) =>
+        formatPostForUser(p, isProUser, recentPostComments.get(p.id) || [])
       ),
-      recommended_posts: recommendedPosts,
     });
   } catch (err) {
     return next(err);
@@ -123,6 +136,7 @@ async function getRecommendedPosts(req, res, next) {
     }
 
     const { limit = 20, offset = 0, sort = 'popular' } = req.query;
+    const isProUser = Boolean(req.user && req.user.is_pro);
     const currentUserId = req.user ? req.user.id : null;
 
     const recommendedPosts = await postModel.findAll({
@@ -134,9 +148,17 @@ async function getRecommendedPosts(req, res, next) {
       offset,
     });
 
+    const recentPostComments = await commentModel.getRecentByTargets({
+      targetType: 'post',
+      targetIds: recommendedPosts.map((p) => p.id),
+      currentUserId,
+    });
+
     return success(res, {
       drawing_id: drawing.id,
-      recommended_posts: recommendedPosts,
+      recommended_posts: recommendedPosts.map((p) =>
+        formatPostForUser(p, isProUser, recentPostComments.get(p.id) || [])
+      ),
     });
   } catch (err) {
     return next(err);

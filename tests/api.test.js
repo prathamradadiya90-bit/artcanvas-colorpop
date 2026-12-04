@@ -514,6 +514,520 @@ describe('ART Canvas Draw Paint Color API', () => {
     authController.setGoogleVerifier(null);
   });
 
+  it('Trending drawing comments and visibility on trending cards', async () => {
+    const unauthRes = await fetch(`${baseUrl}/api/v1/user/drawings/1/comments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content: 'Nice!' }),
+    });
+    assert.equal(unauthRes.status, 401);
+
+    const emptyRes = await fetch(`${baseUrl}/api/v1/user/drawings/1/comments`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({ content: '   ' }),
+    });
+    assert.equal(emptyRes.status, 400);
+
+    const addRes = await fetch(`${baseUrl}/api/v1/user/drawings/1/comments`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({ content: 'Love this trending template!' }),
+    });
+    assert.equal(addRes.status, 201);
+    const addBody = await addRes.json();
+    assert.equal(addBody.data.comments_count, 1);
+    assert.equal(addBody.data.comment.content, 'Love this trending template!');
+    assert.equal(addBody.data.comment.is_owner, true);
+    const commentId = addBody.data.comment.id;
+
+    // Comment shows on trending list and drawing detail
+    const trendingRes = await fetch(`${baseUrl}/api/v1/user/drawings/trending`, {
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    assert.equal(trendingRes.status, 200);
+    const trendingBody = await trendingRes.json();
+    const card = trendingBody.data.drawings.find((d) => d.id === 1);
+    assert.ok(card);
+    assert.equal(card.comments_count, 1);
+    assert.equal(card.recent_comments.length, 1);
+    assert.equal(card.recent_comments[0].content, 'Love this trending template!');
+
+    const detailRes = await fetch(`${baseUrl}/api/v1/user/drawings/1`);
+    assert.equal(detailRes.status, 200);
+    const detailBody = await detailRes.json();
+    assert.equal(detailBody.data.drawing.comments_count, 1);
+    assert.equal(detailBody.data.drawing.recent_comments[0].id, commentId);
+
+    const listRes = await fetch(`${baseUrl}/api/v1/user/drawings/1/comments`);
+    assert.equal(listRes.status, 200);
+    const listBody = await listRes.json();
+    assert.equal(listBody.data.total, 1);
+    assert.equal(listBody.data.comments[0].id, commentId);
+
+    // Non-owner cannot delete comment
+    const forbiddenDel = await fetch(`${baseUrl}/api/v1/user/drawings/1/comments/${commentId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(forbiddenDel.status, 403);
+
+    // Owner can delete comment
+    const delRes = await fetch(`${baseUrl}/api/v1/user/drawings/1/comments/${commentId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    assert.equal(delRes.status, 200);
+    const delBody = await delRes.json();
+    assert.equal(delBody.data.comments_count, 0);
+  });
+
+  it('Post includes drawing_id & template details, post comments, and recreate endpoint', async () => {
+    const createPostRes = await fetch(`${baseUrl}/api/v1/user/posts`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({
+        drawing_id: 1,
+        post_image_url: '/uploads/users/2/posts/test-recreate.png',
+        caption: 'Recreatable artwork',
+      }),
+    });
+    assert.equal(createPostRes.status, 201);
+    const createdBody = await createPostRes.json();
+    const post = createdBody.data.post;
+    assert.equal(post.drawing_id, 1);
+    assert.ok(post.drawing);
+    assert.equal(post.drawing.id, 1);
+    assert.ok(post.drawing.line_art_url);
+    assert.ok(post.drawing.reference_image_url);
+    assert.equal(post.drawing.is_locked, false);
+
+    // Add comment to the post
+    const postCommentRes = await fetch(`${baseUrl}/api/v1/user/posts/${post.id}/comments`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({ content: 'Great coloring!' }),
+    });
+    assert.equal(postCommentRes.status, 201);
+    const postCommentBody = await postCommentRes.json();
+    const rootCommentId = postCommentBody.data.comment.id;
+
+    // Reply to the comment (Instagram-style thread)
+    const replyRes = await fetch(`${baseUrl}/api/v1/user/posts/${post.id}/comments/${rootCommentId}/replies`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ content: 'Thank you!' }),
+    });
+    assert.equal(replyRes.status, 201);
+    const replyBody = await replyRes.json();
+    assert.equal(replyBody.data.comment.parent_comment_id, rootCommentId);
+    assert.equal(replyBody.data.parent_replies_count, 1);
+    assert.equal(replyBody.data.comments_count, 2);
+
+    // Replying to a reply flattens to rootCommentId (1-level Instagram thread)
+    const nestedReplyRes = await fetch(`${baseUrl}/api/v1/user/posts/${post.id}/comments`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({
+        content: 'You are welcome!',
+        parent_comment_id: replyBody.data.comment.id,
+      }),
+    });
+    assert.equal(nestedReplyRes.status, 201);
+    const nestedReplyBody = await nestedReplyRes.json();
+    assert.equal(nestedReplyBody.data.comment.parent_comment_id, rootCommentId);
+    assert.equal(nestedReplyBody.data.parent_replies_count, 2);
+    assert.equal(nestedReplyBody.data.comments_count, 3);
+
+    // Like and unlike the root comment
+    const likeCommentRes = await fetch(`${baseUrl}/api/v1/user/posts/${post.id}/comments/${rootCommentId}/like`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(likeCommentRes.status, 200);
+    const likeCommentBody = await likeCommentRes.json();
+    assert.equal(likeCommentBody.data.liked, true);
+    assert.equal(likeCommentBody.data.likes_count, 1);
+
+    // List top-level comments includes recent_replies & likes_count
+    const commentsListRes = await fetch(`${baseUrl}/api/v1/user/posts/${post.id}/comments`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(commentsListRes.status, 200);
+    const commentsListBody = await commentsListRes.json();
+    assert.equal(commentsListBody.data.total, 1);
+    assert.equal(commentsListBody.data.comments[0].replies_count, 2);
+    assert.equal(commentsListBody.data.comments[0].likes_count, 1);
+    assert.equal(commentsListBody.data.comments[0].is_liked, true);
+    assert.equal(commentsListBody.data.comments[0].recent_replies.length, 2);
+
+    // List all replies chronologically
+    const repliesListRes = await fetch(`${baseUrl}/api/v1/user/posts/${post.id}/comments/${rootCommentId}/replies`);
+    assert.equal(repliesListRes.status, 200);
+    const repliesListBody = await repliesListRes.json();
+    assert.equal(repliesListBody.data.total, 2);
+    assert.equal(repliesListBody.data.replies[0].content, 'Thank you!');
+    assert.equal(repliesListBody.data.replies[1].content, 'You are welcome!');
+
+    // Like the post
+    const likePostRes = await fetch(`${baseUrl}/api/v1/user/posts/${post.id}/like`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(likePostRes.status, 200);
+    const likePostBody = await likePostRes.json();
+    assert.equal(likePostBody.data.liked, true);
+    assert.equal(likePostBody.data.like_count, 1);
+
+    // List & detail include drawing object + comments
+    const listRes = await fetch(`${baseUrl}/api/v1/user/posts`);
+    assert.equal(listRes.status, 200);
+    const listBody = await listRes.json();
+    const listedPost = listBody.data.posts.find((p) => p.id === post.id);
+    assert.ok(listedPost);
+    assert.equal(listedPost.drawing_id, 1);
+    assert.ok(listedPost.drawing.line_art_url);
+    assert.equal(listedPost.comments_count, 3);
+    assert.equal(listedPost.like_count, 1);
+    assert.equal(listedPost.recent_comments[0].content, 'Great coloring!');
+
+    // Recreate endpoint opens the drawing template
+    const recreateRes = await fetch(`${baseUrl}/api/v1/user/posts/${post.id}/recreate`);
+    assert.equal(recreateRes.status, 200);
+    const recreateBody = await recreateRes.json();
+    assert.equal(recreateBody.data.post_id, post.id);
+    assert.equal(recreateBody.data.drawing_id, 1);
+    assert.equal(recreateBody.data.drawing.id, 1);
+    assert.ok(recreateBody.data.drawing.line_art_url);
+
+    // Clean up post
+    const delPostRes = await fetch(`${baseUrl}/api/v1/user/posts/${post.id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    assert.equal(delPostRes.status, 200);
+  });
+
+  it('Instagram-style unique username generation, validation, check-username, and profile update', async () => {
+    // Google sign-in user ('artist@example.com') received auto-generated unique username 'artist'
+    const meRes = await fetch(`${baseUrl}/api/v1/user/profile`, {
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    assert.equal(meRes.status, 200);
+    const meBody = await meRes.json();
+    assert.equal(meBody.data.user.username, 'artist');
+
+    // Check availability: 'demo_artist' is taken, 'fresh_artist.99' is available, 'bad..name' is invalid
+    const takenRes = await fetch(`${baseUrl}/api/v1/user/profile/check-username?username=Demo_Artist`, {
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    assert.equal(takenRes.status, 200);
+    const takenBody = await takenRes.json();
+    assert.equal(takenBody.data.valid, true);
+    assert.equal(takenBody.data.available, false);
+
+    const availRes = await fetch(`${baseUrl}/api/v1/user/profile/check-username?username=@Fresh_Artist.99`, {
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    assert.equal(availRes.status, 200);
+    const availBody = await availRes.json();
+    assert.equal(availBody.data.valid, true);
+    assert.equal(availBody.data.available, true);
+    assert.equal(availBody.data.username, 'fresh_artist.99');
+
+    const invalidCheckRes = await fetch(`${baseUrl}/api/v1/user/profile/check-username?username=bad..name`, {
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    assert.equal(invalidCheckRes.status, 200);
+    const invalidCheckBody = await invalidCheckRes.json();
+    assert.equal(invalidCheckBody.data.valid, false);
+    assert.equal(invalidCheckBody.data.available, false);
+
+    // Updating to taken username -> 409
+    const conflictRes = await fetch(`${baseUrl}/api/v1/user/profile`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({ username: 'demo_artist' }),
+    });
+    assert.equal(conflictRes.status, 409);
+
+    // Updating to invalid username -> 400
+    const badRes = await fetch(`${baseUrl}/api/v1/user/profile`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({ username: 'ab' }),
+    });
+    assert.equal(badRes.status, 400);
+
+    // Updating to valid unique username + bio -> 200 and normalized lowercase
+    const okRes = await fetch(`${baseUrl}/api/v1/user/profile`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({
+        username: '@Demo.Artist_1',
+        name: 'Color Artist',
+        bio: 'Digital painter & mandala lover',
+      }),
+    });
+    assert.equal(okRes.status, 200);
+    const okBody = await okRes.json();
+    assert.equal(okBody.data.user.username, 'demo.artist_1');
+    assert.equal(okBody.data.user.name, 'Color Artist');
+    assert.equal(okBody.data.user.bio, 'Digital painter & mandala lover');
+
+    // Bio > 150 chars -> 400
+    const longBioRes = await fetch(`${baseUrl}/api/v1/user/profile`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({ bio: 'a'.repeat(151) }),
+    });
+    assert.equal(longBioRes.status, 400);
+
+    // Clearing bio -> null
+    const clearBioRes = await fetch(`${baseUrl}/api/v1/user/profile`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({ bio: '' }),
+    });
+    assert.equal(clearBioRes.status, 200);
+    const clearBioBody = await clearBioRes.json();
+    assert.equal(clearBioBody.data.user.bio, null);
+  });
+
+  it('Instagram-style notifications for post likes, comments, comment replies, comment likes, and read state', async () => {
+    // userToken creates a post
+    const postRes = await fetch(`${baseUrl}/api/v1/user/posts`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({
+        drawing_id: 1,
+        post_image_url: '/uploads/users/2/posts/notif-test.png',
+        caption: 'Notify me!',
+      }),
+    });
+    assert.equal(postRes.status, 201);
+    const postId = (await postRes.json()).data.post.id;
+
+    // Self-like does NOT create notification
+    await fetch(`${baseUrl}/api/v1/user/posts/${postId}/like`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+
+    // adminToken likes the post -> post_like notification for userToken
+    await fetch(`${baseUrl}/api/v1/user/posts/${postId}/like`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+
+    // adminToken comments on the post -> post_comment notification for userToken
+    const cRes = await fetch(`${baseUrl}/api/v1/user/posts/${postId}/comments`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ content: 'Amazing colors!' }),
+    });
+    assert.equal(cRes.status, 201);
+    const commentId = (await cRes.json()).data.comment.id;
+
+    // userToken replies to adminToken's comment -> comment_reply notification for adminToken
+    await fetch(`${baseUrl}/api/v1/user/posts/${postId}/comments/${commentId}/replies`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({ content: 'Thanks!' }),
+    });
+
+    // userToken likes adminToken's comment -> comment_like notification for adminToken
+    await fetch(`${baseUrl}/api/v1/user/posts/${postId}/comments/${commentId}/like`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+
+    // Check userToken notifications (post_like + post_comment)
+    const userNotifsRes = await fetch(`${baseUrl}/api/v1/user/notifications`, {
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    assert.equal(userNotifsRes.status, 200);
+    const userNotifsBody = await userNotifsRes.json();
+    const userTypes = userNotifsBody.data.notifications.map((n) => n.type);
+    assert.ok(userTypes.includes('post_like'));
+    assert.ok(userTypes.includes('post_comment'));
+    assert.ok(userNotifsBody.data.unread_count >= 2);
+    const likeNotif = userNotifsBody.data.notifications.find((n) => n.type === 'post_like' && n.post_id === postId);
+    assert.equal(likeNotif.actor_username, 'admin');
+    assert.equal(likeNotif.message, 'liked your post');
+
+    // Check adminToken notifications (comment_reply + comment_like)
+    const adminNotifsRes = await fetch(`${baseUrl}/api/v1/user/notifications?unread_only=true`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(adminNotifsRes.status, 200);
+    const adminNotifsBody = await adminNotifsRes.json();
+    const adminTypes = adminNotifsBody.data.notifications.map((n) => n.type);
+    assert.ok(adminTypes.includes('comment_reply'));
+    assert.ok(adminTypes.includes('comment_like'));
+
+    // Unliking post removes the post_like notification
+    await fetch(`${baseUrl}/api/v1/user/posts/${postId}/like`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    const afterUnlikeRes = await fetch(`${baseUrl}/api/v1/user/notifications`, {
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    const afterUnlikeBody = await afterUnlikeRes.json();
+    assert.equal(
+      afterUnlikeBody.data.notifications.some((n) => n.type === 'post_like' && n.post_id === postId),
+      false
+    );
+
+    // Mark all read for userToken
+    const markAllRes = await fetch(`${baseUrl}/api/v1/user/notifications/read`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    assert.equal(markAllRes.status, 200);
+    const markAllBody = await markAllRes.json();
+    assert.equal(markAllBody.data.unread_count, 0);
+
+    const unreadCountRes = await fetch(`${baseUrl}/api/v1/user/notifications/unread-count`, {
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    assert.equal(unreadCountRes.status, 200);
+    assert.equal((await unreadCountRes.json()).data.unread_count, 0);
+
+    // Clean up post
+    await fetch(`${baseUrl}/api/v1/user/posts/${postId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+  });
+
+  it('Custom reference image: save to library, draw/update, publish post, and recreate', async () => {
+    // 1. User selects a custom image to use as a reference and draw
+    const createRefRes = await fetch(`${baseUrl}/api/v1/user/library/reference`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({
+        title: 'My Pet Dog Sketch',
+        reference_image_url: '/uploads/users/2/references/dog-ref.png',
+      }),
+    });
+    assert.equal(createRefRes.status, 201);
+    const createdRef = (await createRefRes.json()).data.item;
+    assert.equal(createdRef.drawing_id, null);
+    assert.equal(createdRef.is_custom_reference, true);
+    assert.equal(createdRef.title, 'My Pet Dog Sketch');
+    assert.ok(createdRef.reference_image_url.includes('/uploads/users/2/references/dog-ref.png'));
+
+    // 2. Update drawing progress on that custom reference
+    const updateRefRes = await fetch(`${baseUrl}/api/v1/user/library/reference`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({
+        library_id: createdRef.id,
+        colored_image_url: '/uploads/users/2/colored/dog-drawn.png',
+        fill_data: { strokes: 12 },
+        is_completed: true,
+      }),
+    });
+    assert.equal(updateRefRes.status, 200);
+    const updatedRef = (await updateRefRes.json()).data.item;
+    assert.equal(updatedRef.is_completed, true);
+    assert.deepEqual(updatedRef.fill_data, { strokes: 12 });
+
+    // 3. Appears in user's library
+    const libRes = await fetch(`${baseUrl}/api/v1/user/library`, {
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    assert.equal(libRes.status, 200);
+    const libItems = (await libRes.json()).data.items;
+    assert.ok(libItems.some((item) => item.id === createdRef.id && item.is_custom_reference === true));
+
+    // 4. Publish artwork drawn from the custom reference
+    const postRes = await fetch(`${baseUrl}/api/v1/user/posts`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({
+        library_id: createdRef.id,
+        post_image_url: '/uploads/users/2/posts/dog-post.png',
+        caption: 'Drawn from my own reference!',
+      }),
+    });
+    assert.equal(postRes.status, 201);
+    const post = (await postRes.json()).data.post;
+    assert.equal(post.drawing_id, null);
+    assert.equal(post.is_custom_reference, true);
+    assert.ok(post.reference_image_url.includes('/uploads/users/2/references/dog-ref.png'));
+
+    // 5. Another user can recreate / draw from that reference image
+    const recreateRes = await fetch(`${baseUrl}/api/v1/user/posts/${post.id}/recreate`);
+    assert.equal(recreateRes.status, 200);
+    const recreateBody = await recreateRes.json();
+    assert.equal(recreateBody.data.is_custom_reference, true);
+    assert.ok(recreateBody.data.reference_image_url.includes('/uploads/users/2/references/dog-ref.png'));
+
+    // Clean up
+    await fetch(`${baseUrl}/api/v1/user/posts/${post.id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    await fetch(`${baseUrl}/api/v1/user/library/${createdRef.id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+  });
+
   it('DELETE library item and admin drawing', async () => {
     const delLib = await fetch(`${baseUrl}/api/v1/user/library/${createdLibraryId}`, {
       method: 'DELETE',
