@@ -7,7 +7,7 @@ async function start() {
   try {
     await db.initConnection();
     app.listen(env.port, () => {
-      logger.info(`ColourPop API server running on http://localhost:${env.port}`);
+      logger.info(`ART Canvas Draw Paint Color API server running on http://localhost:${env.port}`);
     });
   } catch (err) {
     logger.error('Failed to start server:', err);

@@ -1,6 +1,6 @@
-# ColourPop Backend API
+# ART Canvas Draw Paint Color Backend API
 
-REST API for the **ColourPop** coloring & art canvas application (User & Admin APIs), built with **Express**, **PostgreSQL** (with automatic local JSON store fallback for zero-setup development), **JWT**, **Multer**, and **AWS S3** (with local `/uploads` fallback).
+REST API for the **ART Canvas Draw Paint Color** coloring & art canvas application (User & Admin APIs), built with **Express**, **PostgreSQL** (with automatic local JSON store fallback for zero-setup development), **JWT**, **Multer**, and **AWS S3** (with local `/uploads` fallback).
 
 ## Key Image Fields
 

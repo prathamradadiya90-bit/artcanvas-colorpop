@@ -1,7 +1,7 @@
 {
-  "name": "artcanvas-colorpop-api",
+  "name": "art-canvas-draw-paint-color-api",
   "version": "1.0.0",
-  "description": "Backend REST API for ColourPop coloring book & art canvas app",
+  "description": "Backend REST API for ART Canvas Draw Paint Color app",
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",

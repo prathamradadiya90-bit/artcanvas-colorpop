@@ -1,4 +1,4 @@
-# ColourPop API — Postman Testing Guide
+# ART Canvas Draw Paint Color API — Postman Testing Guide
 
 Set a Postman environment variable `base_url`:
 - **Local**: `http://localhost:5000`
@@ -160,7 +160,7 @@ Save the JWT returned from login/register into `{{token}}` (and admin JWT into `
 
 ---
 
-## 8. Subscriptions (ColourPop Pro)
+## 8. Subscriptions (ART Canvas Draw Paint Color Pro)
 
 ### Get Plans
 - **GET** `{{base_url}}/api/v1/user/subscription/plans`

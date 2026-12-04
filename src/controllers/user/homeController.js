@@ -53,7 +53,7 @@ async function getHomeFeed(req, res, next) {
       pro_banner: isProUser
         ? null
         : {
-            title: 'ColourPop Pro',
+            title: 'ART Canvas Draw Paint Color Pro',
             subtitle: 'All drawings, colors & pro tools',
             cta_text: 'Try free',
             price_label: yearlyPlan ? `₹${yearlyPlan.price_inr.toLocaleString('en-IN')}/yr` : '₹1,999/yr',

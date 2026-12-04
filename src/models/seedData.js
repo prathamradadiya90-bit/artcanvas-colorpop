@@ -3,7 +3,7 @@ const bcrypt = require('bcryptjs');
 const SUBSCRIPTION_PLANS = [
   {
     code: 'pro_yearly',
-    name: 'ColourPop Pro Yearly',
+    name: 'ART Canvas Draw Paint Color Pro Yearly',
     description: 'All drawings, colors & pro tools',
     price_inr: 1999,
     currency: 'INR',
@@ -12,7 +12,7 @@ const SUBSCRIPTION_PLANS = [
   },
   {
     code: 'pro_monthly',
-    name: 'ColourPop Pro Monthly',
+    name: 'ART Canvas Draw Paint Color Pro Monthly',
     description: 'All drawings, colors & pro tools',
     price_inr: 299,
     currency: 'INR',
@@ -41,7 +41,7 @@ function createSeedState() {
     users: [
       {
         id: 1,
-        name: 'ColourPop Admin',
+        name: 'ART Canvas Draw Paint Color Admin',
         email: 'admin@colorpop.app',
         password_hash: adminHash,
         google_id: null,

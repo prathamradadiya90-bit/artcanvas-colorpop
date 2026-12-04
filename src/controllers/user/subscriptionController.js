@@ -80,7 +80,7 @@ async function subscribe(req, res, next) {
     });
 
     await userModel.update(req.user.id, { is_pro: true });
-    return success(res, { subscription }, 'Subscribed to ColourPop Pro', 201);
+    return success(res, { subscription }, 'Subscribed to ART Canvas Draw Paint Color Pro', 201);
   } catch (err) {
     return next(err);
   }

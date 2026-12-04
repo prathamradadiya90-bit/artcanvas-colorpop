@@ -26,7 +26,7 @@ async function saveToLibrary(req, res, next) {
     }
 
     if (drawing.is_pro && !req.user.is_pro) {
-      return error(res, 'ColourPop Pro subscription required for this drawing', 403);
+      return error(res, 'ART Canvas Draw Paint Color Pro subscription required for this drawing', 403);
     }
 
     let uploadedUrl = stripBaseUrl(colored_image_url, req) || null;

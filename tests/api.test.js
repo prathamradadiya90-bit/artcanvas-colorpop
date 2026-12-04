@@ -35,7 +35,7 @@ after(async () => {
   }
 });
 
-describe('ColourPop API', () => {
+describe('ART Canvas Draw Paint Color API', () => {
   it('GET /health returns ok', async () => {
     const res = await fetch(`${baseUrl}/health`);
     assert.equal(res.status, 200);
