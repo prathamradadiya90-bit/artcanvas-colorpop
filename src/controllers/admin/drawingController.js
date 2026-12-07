@@ -114,6 +114,13 @@ async function updateDrawing(req, res, next) {
       fields.thumbnail_url = await uploadFile(files.thumbnail[0], 'drawings/thumbnails');
     } else if (req.body.thumbnail_url) {
       fields.thumbnail_url = stripBaseUrl(req.body.thumbnail_url, req);
+    } else if (
+      fields.reference_image_url &&
+      (!existing.thumbnail_url ||
+        existing.thumbnail_url === existing.reference_image_url ||
+        existing.thumbnail_url.startsWith('/uploads/'))
+    ) {
+      fields.thumbnail_url = fields.reference_image_url;
     }
 
     const updated = await drawingModel.update(req.params.id, fields);

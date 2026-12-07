@@ -396,6 +396,25 @@ describe('ART Canvas Draw Paint Color API', () => {
       relBody.data.drawing.line_art_url,
       `${baseUrl}/uploads/drawings/line-art/rel-check.png`
     );
+
+    // Updating reference_image_url replaces a broken /uploads/ thumbnail_url when no new thumbnail is sent
+    const patchRelRes = await fetch(`${baseUrl}/api/v1/admin/drawings/${relBody.data.drawing.id}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        reference_image_url: 'https://artcanvas-draw-paint-color.s3.us-east-2.amazonaws.com/drawings/reference/new.png',
+      }),
+    });
+    assert.equal(patchRelRes.status, 200);
+    const patchRelBody = await patchRelRes.json();
+    assert.equal(
+      patchRelBody.data.drawing.thumbnail_url,
+      'https://artcanvas-draw-paint-color.s3.us-east-2.amazonaws.com/drawings/reference/new.png'
+    );
+
     await drawingModel.remove(relBody.data.drawing.id);
 
     // Duplicate category name blocked on create & update; allowed again after delete
