@@ -9,11 +9,13 @@ const postRoutes = require('./postRoutes');
 const favoriteRoutes = require('./favoriteRoutes');
 const notificationRoutes = require('./notificationRoutes');
 const followRoutes = require('./followRoutes');
+const drawingController = require('../../controllers/user/drawingController');
 
 const router = express.Router();
 
 router.use('/auth', authRoutes);
 router.use('/home', homeRoutes);
+router.get('/categories', drawingController.listCategories);
 router.use('/drawings', drawingRoutes);
 router.use('/library', libraryRoutes);
 router.use('/profile', profileRoutes);

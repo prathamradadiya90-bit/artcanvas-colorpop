@@ -63,6 +63,12 @@ describe('ART Canvas Draw Paint Color API', () => {
     assert.equal(cachedBody.data.changed, false);
     assert.equal(cachedBody.data.sections, undefined);
 
+    // Both /drawings/categories and /categories alias return active categories
+    const catsRes = await fetch(`${baseUrl}/api/v1/user/categories`);
+    assert.equal(catsRes.status, 200);
+    const catsBody = await catsRes.json();
+    assert.equal(catsBody.data.categories.length, 3);
+
     // Lightweight timestamp check endpoint
     const tsRes = await fetch(`${baseUrl}/api/v1/user/home/timestamp`);
     assert.equal(tsRes.status, 200);
