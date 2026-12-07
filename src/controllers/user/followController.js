@@ -129,7 +129,23 @@ function makeFollowListHandler(mode) {
   };
 }
 
+async function searchUsers(req, res, next) {
+  try {
+    const currentUserId = req.user ? req.user.id : null;
+    const users = await userModel.searchUsers({
+      search: req.query.search || '',
+      currentUserId,
+      limit: req.query.limit,
+      offset: req.query.offset,
+    });
+    return success(res, { users });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
+  searchUsers,
   getUserProfile,
   followUser,
   unfollowUser,

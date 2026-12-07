@@ -229,7 +229,8 @@ async function getProfileCounts(userId) {
          (SELECT COUNT(*)::int FROM favorites WHERE user_id = $1) AS favorites_count,
          (SELECT COALESCE(SUM(like_count), 0)::int FROM posts WHERE user_id = $1) AS likes_count,
          (SELECT COUNT(*)::int FROM user_follows WHERE following_id = $1 AND status = 'accepted') AS followers_count,
-         (SELECT COUNT(*)::int FROM user_follows WHERE follower_id = $1 AND status = 'accepted') AS following_count`,
+         (SELECT COUNT(*)::int FROM user_follows WHERE follower_id = $1 AND status = 'accepted') AS following_count,
+         (SELECT COUNT(*)::int FROM post_inspirations WHERE user_id = $1) AS inspirations_count`,
       [numUserId]
     );
     return rows[0];
@@ -243,6 +244,7 @@ async function getProfileCounts(userId) {
   const follows = store.user_follows || [];
   const followersCount = follows.filter((f) => f.following_id === numUserId && (f.status || 'accepted') === 'accepted').length;
   const followingCount = follows.filter((f) => f.follower_id === numUserId && (f.status || 'accepted') === 'accepted').length;
+  const inspirationsCount = (store.post_inspirations || []).filter((i) => i.user_id === numUserId).length;
 
   return {
     posts_count: posts.length,
@@ -251,7 +253,73 @@ async function getProfileCounts(userId) {
     likes_count: likesCount,
     followers_count: followersCount,
     following_count: followingCount,
+    inspirations_count: inspirationsCount,
   };
+}
+
+async function searchUsers({ search = '', currentUserId = null, limit = 20, offset = 0 } = {}) {
+  const cleanSearch = typeof search === 'string' ? search.trim().toLowerCase().replace(/^@+/, '') : '';
+  const safeLimit = Math.min(Math.max(Number(limit) || 20, 1), 50);
+  const safeOffset = Math.max(Number(offset) || 0, 0);
+  const uid = currentUserId ? Number(currentUserId) : null;
+
+  if (db.getMode() === 'postgres') {
+    const q = cleanSearch ? `%${cleanSearch}%` : '%';
+    const { rows } = await db.getPool().query(
+      `SELECT u.id, u.name, u.username, u.avatar_url, u.bio, u.is_pro, u.is_private,
+              EXISTS (
+                SELECT 1 FROM user_follows uf
+                WHERE uf.follower_id = $2 AND uf.following_id = u.id AND uf.status = 'accepted'
+              ) AS is_following,
+              COALESCE(
+                (SELECT uf.status FROM user_follows uf
+                 WHERE uf.follower_id = $2 AND uf.following_id = u.id LIMIT 1),
+                'none'
+              ) AS follow_status
+       FROM users u
+       WHERE (LOWER(u.name) LIKE $1 OR LOWER(COALESCE(u.username, '')) LIKE $1)
+       ORDER BY u.id DESC
+       LIMIT $3 OFFSET $4`,
+      [q, uid, safeLimit, safeOffset]
+    );
+    return rows.map((r) => ({
+      ...r,
+      is_private: Boolean(r.is_private),
+      is_following: Boolean(r.is_following),
+    }));
+  }
+
+  const store = db.getJsonStore();
+  const follows = store.user_follows || [];
+  let list = store.users || [];
+  if (cleanSearch) {
+    list = list.filter(
+      (u) =>
+        (u.name && u.name.toLowerCase().includes(cleanSearch)) ||
+        (u.username && u.username.toLowerCase().includes(cleanSearch))
+    );
+  }
+  return list
+    .slice()
+    .sort((a, b) => b.id - a.id)
+    .slice(safeOffset, safeOffset + safeLimit)
+    .map((u) => {
+      const outgoing = uid
+        ? follows.find((f) => f.follower_id === uid && f.following_id === u.id)
+        : null;
+      const followStatus = outgoing ? outgoing.status || 'accepted' : 'none';
+      return {
+        id: u.id,
+        name: u.name,
+        username: u.username || null,
+        avatar_url: u.avatar_url || null,
+        bio: u.bio || null,
+        is_pro: Boolean(u.is_pro),
+        is_private: Boolean(u.is_private),
+        is_following: followStatus === 'accepted',
+        follow_status: followStatus,
+      };
+    });
 }
 
 module.exports = {
@@ -265,5 +333,6 @@ module.exports = {
   create,
   update,
   countAll,
+  searchUsers,
   getProfileCounts,
 };

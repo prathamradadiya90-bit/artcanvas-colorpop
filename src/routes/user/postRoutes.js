@@ -8,7 +8,14 @@ const router = express.Router();
 const postComments = makeCommentHandlers('post');
 
 router.get('/', optionalAuth, postController.listPosts);
+router.get('/pops', optionalAuth, postController.listPops);
+router.get('/inspirations', authenticate, postController.listMyInspirations);
+router.get('/report-reasons', postController.getReportReasons);
 router.get('/:id/recreate', optionalAuth, postController.recreateFromPost);
+router.post('/:id/play', optionalAuth, postController.recordPlay);
+router.post('/:id/inspiration', authenticate, postController.toggleInspiration);
+router.delete('/:id/inspiration', authenticate, postController.removeInspiration);
+router.post('/:id/report', authenticate, postController.reportPost);
 router.get('/:id/comments', optionalAuth, postComments.listComments);
 router.post('/:id/comments', authenticate, postComments.addComment);
 router.get('/:id/comments/:commentId/replies', optionalAuth, postComments.listReplies);
@@ -19,9 +26,10 @@ router.get('/:id', optionalAuth, postController.getPostById);
 router.post(
   '/',
   authenticate,
-  upload.fields([
+  upload.postMedia.fields([
     { name: 'post_image', maxCount: 1 },
     { name: 'reference_image', maxCount: 1 },
+    { name: 'timelapse_video', maxCount: 1 },
   ]),
   postController.createPost
 );

@@ -101,15 +101,25 @@ CREATE TABLE IF NOT EXISTS posts (
     drawing_id INT REFERENCES drawings(id) ON DELETE CASCADE,
     reference_image_url TEXT,
     post_image_url TEXT NOT NULL,
+    timelapse_video_url TEXT,
+    has_timelapse BOOLEAN NOT NULL DEFAULT false,
+    colors_used JSONB NOT NULL DEFAULT '[]'::jsonb,
+    tools_used JSONB NOT NULL DEFAULT '[]'::jsonb,
     caption TEXT,
     like_count INT NOT NULL DEFAULT 0,
     comments_count INT NOT NULL DEFAULT 0,
+    plays_count INT NOT NULL DEFAULT 0,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 ALTER TABLE posts ALTER COLUMN drawing_id DROP NOT NULL;
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS reference_image_url TEXT;
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS timelapse_video_url TEXT;
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS has_timelapse BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS comments_count INT NOT NULL DEFAULT 0;
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS plays_count INT NOT NULL DEFAULT 0;
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS colors_used JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS tools_used JSONB NOT NULL DEFAULT '[]'::jsonb;
 
 CREATE TABLE IF NOT EXISTS comments (
     id SERIAL PRIMARY KEY,
@@ -172,6 +182,25 @@ CREATE TABLE IF NOT EXISTS post_likes (
     UNIQUE (user_id, post_id)
 );
 
+CREATE TABLE IF NOT EXISTS post_inspirations (
+    id SERIAL PRIMARY KEY,
+    user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    post_id INT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (user_id, post_id)
+);
+
+CREATE TABLE IF NOT EXISTS post_reports (
+    id SERIAL PRIMARY KEY,
+    post_id INT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+    reporter_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    reason VARCHAR(100) NOT NULL DEFAULT 'inappropriate',
+    details TEXT,
+    status VARCHAR(30) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'reviewed', 'dismissed')),
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (post_id, reporter_id)
+);
+
 CREATE TABLE IF NOT EXISTS favorites (
     id SERIAL PRIMARY KEY,
     user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -184,6 +213,7 @@ CREATE INDEX IF NOT EXISTS idx_drawings_category ON drawings (category_id);
 CREATE INDEX IF NOT EXISTS idx_drawings_trending ON drawings (likes_count DESC, views_count DESC);
 CREATE INDEX IF NOT EXISTS idx_posts_drawing_popular ON posts (drawing_id, like_count DESC, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_posts_user ON posts (user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_posts_pops ON posts (has_timelapse, created_at DESC, like_count DESC);
 CREATE INDEX IF NOT EXISTS idx_favorites_user ON favorites (user_id);
 CREATE INDEX IF NOT EXISTS idx_user_library_user ON user_library (user_id);
 CREATE INDEX IF NOT EXISTS idx_comments_target ON comments (target_type, target_id, created_at DESC, id DESC);
@@ -191,3 +221,5 @@ CREATE INDEX IF NOT EXISTS idx_comments_parent ON comments (parent_comment_id, c
 CREATE INDEX IF NOT EXISTS idx_notifications_recipient ON notifications (recipient_id, is_read, created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_user_follows_follower ON user_follows (follower_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_user_follows_following ON user_follows (following_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_post_inspirations_user ON post_inspirations (user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_post_reports_post ON post_reports (post_id, created_at DESC);

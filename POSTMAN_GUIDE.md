@@ -108,19 +108,54 @@ Delete your own drawing comment or reply.
 ## 5. Community Posts, Recreate, Likes & Comments
 
 ### `POST {{base_url}}/api/v1/user/posts`
-Publish colored artwork to the public feed (from a template `drawing_id`, a custom `reference_image` / `reference_image_url`, or `library_id`). Returns `drawing_id`, `reference_image_url`, and `drawing` details.
+Publish colored artwork or drawing timelapse to the public feed (from a template `drawing_id`, a custom `reference_image` / `reference_image_url`, or `library_id`). Returns `drawing_id`, `reference_image_url`, `has_timelapse`, `timelapse_video_url`, `media_type`, and `drawing` details.
 - **Headers**: `Authorization: Bearer {{token}}`
 - **Body (`form-data` or raw JSON)**:
   - `drawing_id`: `1` *(optional if `reference_image` / `reference_image_url` / `library_id` is sent)*
   - `library_id`: `1` *(optional; pulls `drawing_id` or `reference_image_url` from your library)*
   - `reference_image`: *(File)* **or** `reference_image_url`: `https://example.com/ref.png` *(optional)*
   - `caption`: `My Moon Glow coloring!` *(optional)*
-  - `post_image`: *(File)* **or** `post_image_url`: `https://example.com/my-art.png`
+  - `post_image`: *(File)* **or** `post_image_url`: `https://example.com/my-art.png` *(for video posts, this is the last/final frame cover image)*
+  - `include_timelapse`: `true` or `false` *(toggle button: when `true`, `timelapse_video` or `timelapse_video_url` is required; when `false`, video is omitted)*
+  - `timelapse_video`: *(Video file: MP4, MOV, WEBM, M4V, 3GP, max 50 MB)* **or** `timelapse_video_url`: `https://example.com/timelapse.mp4`
+  - `colors_used`: `["#5B3A29", "#0E2F44"]` *(optional array or comma-separated hex colors for card palette strip)*
+  - `tools_used`: `["bucket", "brush", "pen"]` *(optional array or comma-separated tool names)*
 
 ### `GET {{base_url}}/api/v1/user/posts`
-List public posts with `username`, `drawing_id`, `drawing` template object, `comments_count`, and `recent_comments`.
+**Feed Tab** — List & search public posts (`Popular`, `Tops`, `Recent`, `Following`). Each post includes `is_liked`, `is_inspiration`, `is_following_author`, `author_follow_status`, `colors_used`, `tools_used`, and `share_url`.
 - **Headers** *(optional)*: `Authorization: Bearer {{token}}`
-- **Query** *(optional)*: `sort=latest|popular&drawing_id=1&user_id=2&limit=30&offset=0`
+- **Query** *(optional)*: `tab=feed|pops&sort=popular|tops|recent|following&search=moon&drawing_id=1&user_id=2&limit=30&offset=0`
+
+### `GET {{base_url}}/api/v1/user/posts/pops`
+**Pops Tab (Reels)** — Vertical video feed returning only posts with drawing timelapse videos (`has_timelapse: true`). Supports `search` & `sort=popular|tops|recent|following`.
+- **Headers** *(optional)*: `Authorization: Bearer {{token}}`
+- **Query** *(optional)*: `sort=popular|tops|recent|following&search=moon&drawing_id=1&user_id=2&limit=30&offset=0`
+
+### `POST {{base_url}}/api/v1/user/posts/:id/play`
+Increment `plays_count` when a user taps play on a Feed video or views a Pop.
+- **Headers** *(optional)*: `Authorization: Bearer {{token}}`
+
+### `POST {{base_url}}/api/v1/user/posts/:id/inspiration`
+Toggle Save / Remove post in **Inspirations** (works for both Feed and Pops posts). Returns `{ post_id, saved, is_inspiration }`.
+- **Headers**: `Authorization: Bearer {{token}}`
+
+### `DELETE {{base_url}}/api/v1/user/posts/:id/inspiration`
+Explicitly remove a post from your Inspirations.
+- **Headers**: `Authorization: Bearer {{token}}`
+
+### `GET {{base_url}}/api/v1/user/posts/report-reasons`
+List standard report reasons (`inappropriate`, `spam`, `harassment`, `copyright`, `misleading`, `other`).
+
+### `POST {{base_url}}/api/v1/user/posts/:id/report`
+Report a Feed or Pops post (`What do you want to do? -> Report`). Rejects self-reports (`400`) and duplicate reports (`409`).
+- **Headers**: `Authorization: Bearer {{token}}`, `Content-Type: application/json`
+- **Body (raw JSON, optional)**:
+```json
+{
+  "reason": "inappropriate",
+  "details": "Optional extra details"
+}
+```
 
 ### `GET {{base_url}}/api/v1/user/posts/:id`
 Get a single post with `drawing` template details and `recent_comments`.
@@ -210,7 +245,11 @@ Mark a single notification as read.
 ## 7. Profile & Username (Instagram-style)
 
 ### `GET {{base_url}}/api/v1/user/profile`
-Get current user (`name`, unique `username`, `bio`, `avatar_url`, `is_pro`) + live `counts` (`posts_count`, `drawings_count`, `favorites_count`, `likes_count`, `followers_count`, `following_count`).
+Get current user (`name`, unique `username`, `bio`, `is_private`, `avatar_url`, `is_pro`) + live `counts` (`posts_count`, `drawings_count`, `favorites_count`, `likes_count`, `followers_count`, `following_count`, `inspirations_count`).
+- **Headers**: `Authorization: Bearer {{token}}`
+
+### `GET {{base_url}}/api/v1/user/profile/inspirations`
+List posts saved in your Profile **Inspirations** section (works for both Feed & Pops posts; optional `?tab=all|pops`). Also available at `GET {{base_url}}/api/v1/user/posts/inspirations`.
 - **Headers**: `Authorization: Bearer {{token}}`
 
 ### `GET {{base_url}}/api/v1/user/profile/check-username`
@@ -230,10 +269,19 @@ Update profile *(also supports `PUT`)*.
 
 ---
 
-## 8. Follow, Followers, Following & Public Profiles (Instagram-style)
+## 8. Follow, User Search, Followers/Following & Public Profiles (Instagram-style)
+
+### `GET {{base_url}}/api/v1/user/users`
+Search users/artists by `name` or `@username` (for the Feed Search icon `🔍`). Each item includes `is_following` and `follow_status`.
+- **Headers** *(optional)*: `Authorization: Bearer {{token}}`
+- **Query** *(optional)*: `search=demo&limit=20&offset=0`
 
 ### `GET {{base_url}}/api/v1/user/users/:id`
-Get any user's public profile (`id`, `name`, `username`, `bio`, `avatar_url`, `is_pro`), live `counts` (`followers_count`, `following_count`, `posts_count`, `likes_count`), `is_following`, and `is_followed_by`.
+Get any user's public profile (`id`, `name`, `username`, `bio`, `is_private`, `avatar_url`, `is_pro`), live `counts` (`followers_count`, `following_count`, `inspirations_count`, `posts_count`, `likes_count`), `follow_status`, `is_following`, `is_requested`, and `is_followed_by`.
+- **Headers** *(optional)*: `Authorization: Bearer {{token}}`
+
+### `GET {{base_url}}/api/v1/user/users/:id/inspirations`
+List posts saved in user `:id`'s Profile **Inspirations** section (`?tab=all|pops&limit=30&offset=0`).
 - **Headers** *(optional)*: `Authorization: Bearer {{token}}`
 
 ### `POST {{base_url}}/api/v1/user/users/:id/follow`

@@ -5,6 +5,8 @@ const notificationModel = require('./notificationModel');
 function ensureJsonCollections(store) {
   store.posts = store.posts || [];
   store.post_likes = store.post_likes || [];
+  store.post_inspirations = store.post_inspirations || [];
+  store.post_reports = store.post_reports || [];
   store.comments = store.comments || [];
   store.counters.posts = store.counters.posts || 0;
   store.counters.post_likes = store.counters.post_likes || 0;
@@ -15,13 +17,26 @@ function enrichJsonPost(post, store, currentUserId) {
   const user = store.users.find((u) => u.id === post.user_id);
   const drawing = post.drawing_id ? store.drawings.find((d) => d.id === post.drawing_id) : null;
   const cat = drawing ? store.categories.find((c) => c.id === drawing.category_id) : null;
-  const isLiked = currentUserId
-    ? store.post_likes.some((l) => l.post_id === post.id && l.user_id === Number(currentUserId))
+  const uid = currentUserId ? Number(currentUserId) : null;
+  const isLiked = uid
+    ? store.post_likes.some((l) => l.post_id === post.id && l.user_id === uid)
     : false;
+  const isInspiration = uid
+    ? store.post_inspirations.some((pi) => pi.post_id === post.id && pi.user_id === uid)
+    : false;
+  const outgoingFollow = uid
+    ? (store.user_follows || []).find((f) => f.follower_id === uid && f.following_id === post.user_id)
+    : null;
+  const authorFollowStatus = outgoingFollow ? outgoingFollow.status || 'accepted' : 'none';
   const refUrl = drawing ? drawing.reference_image_url : post.reference_image_url || null;
 
   return {
     ...post,
+    timelapse_video_url: post.timelapse_video_url || null,
+    has_timelapse: Boolean(post.has_timelapse && post.timelapse_video_url),
+    colors_used: Array.isArray(post.colors_used) ? post.colors_used : [],
+    tools_used: Array.isArray(post.tools_used) ? post.tools_used : [],
+    plays_count: post.plays_count || 0,
     comments_count: post.comments_count || 0,
     user_name: user ? user.name : null,
     username: user ? user.username || null : null,
@@ -36,20 +51,47 @@ function enrichJsonPost(post, store, currentUserId) {
     category_name: cat ? cat.name : null,
     category_slug: cat ? cat.slug : null,
     is_liked: isLiked,
+    is_inspiration: isInspiration,
+    is_following_author: authorFollowStatus === 'accepted',
+    author_follow_status: authorFollowStatus,
   };
 }
 
-async function create({ userId, drawingId = null, referenceImageUrl = null, postImageUrl, caption = null }) {
+async function create({
+  userId,
+  drawingId = null,
+  referenceImageUrl = null,
+  postImageUrl,
+  timelapseVideoUrl = null,
+  hasTimelapse = false,
+  colorsUsed = [],
+  toolsUsed = [],
+  caption = null,
+}) {
   const numUserId = Number(userId);
   const numDrawingId = drawingId ? parsePositiveInt(drawingId, 'drawing_id') : null;
   const cleanRefUrl = referenceImageUrl || null;
+  const cleanTimelapseUrl = hasTimelapse && timelapseVideoUrl ? timelapseVideoUrl : null;
+  const finalHasTimelapse = Boolean(hasTimelapse && cleanTimelapseUrl);
+  const cleanColors = Array.isArray(colorsUsed) ? colorsUsed : [];
+  const cleanTools = Array.isArray(toolsUsed) ? toolsUsed : [];
 
   if (db.getMode() === 'postgres') {
     const { rows } = await db.getPool().query(
-      `INSERT INTO posts (user_id, drawing_id, reference_image_url, post_image_url, caption)
-       VALUES ($1, $2, $3, $4, $5)
+      `INSERT INTO posts (user_id, drawing_id, reference_image_url, post_image_url, timelapse_video_url, has_timelapse, colors_used, tools_used, caption)
+       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9)
        RETURNING id`,
-      [numUserId, numDrawingId, cleanRefUrl, postImageUrl, caption]
+      [
+        numUserId,
+        numDrawingId,
+        cleanRefUrl,
+        postImageUrl,
+        cleanTimelapseUrl,
+        finalHasTimelapse,
+        JSON.stringify(cleanColors),
+        JSON.stringify(cleanTools),
+        caption,
+      ]
     );
     return findById(rows[0].id, numUserId);
   }
@@ -63,9 +105,14 @@ async function create({ userId, drawingId = null, referenceImageUrl = null, post
     drawing_id: numDrawingId,
     reference_image_url: cleanRefUrl,
     post_image_url: postImageUrl,
+    timelapse_video_url: cleanTimelapseUrl,
+    has_timelapse: finalHasTimelapse,
+    colors_used: cleanColors,
+    tools_used: cleanTools,
     caption,
     like_count: 0,
     comments_count: 0,
+    plays_count: 0,
     created_at: new Date().toISOString(),
   };
   store.posts.push(post);
@@ -78,6 +125,8 @@ async function findAll({
   drawingId,
   excludeUserId = null,
   currentUserId = null,
+  tab = 'feed',
+  search = '',
   sort = 'latest',
   limit = 30,
   offset = 0,
@@ -86,6 +135,7 @@ async function findAll({
   const filterUserId = userId !== undefined && userId !== '' ? parsePositiveInt(userId, 'user_id') : null;
   const filterDrawingId = drawingId !== undefined && drawingId !== '' ? parsePositiveInt(drawingId, 'drawing_id') : null;
   const safeExcludeUserId = excludeUserId ? Number(excludeUserId) : null;
+  const cleanSearch = typeof search === 'string' ? search.trim().toLowerCase() : '';
 
   if (db.getMode() === 'postgres') {
     const conditions = [];
@@ -107,12 +157,30 @@ async function findAll({
       conditions.push(`p.user_id <> $${idx++}`);
       values.push(safeExcludeUserId);
     }
+    if (tab === 'pops') {
+      conditions.push('p.has_timelapse = true AND p.timelapse_video_url IS NOT NULL');
+    }
+    if (cleanSearch) {
+      const qIdx = idx++;
+      values.push(`%${cleanSearch}%`);
+      conditions.push(
+        `(LOWER(COALESCE(p.caption, '')) LIKE $${qIdx} OR LOWER(COALESCE(d.title, '')) LIKE $${qIdx} OR LOWER(u.name) LIKE $${qIdx} OR LOWER(COALESCE(u.username, '')) LIKE $${qIdx})`
+      );
+    }
+    if (sort === 'following') {
+      if (!currentUserId) return [];
+      conditions.push(
+        `EXISTS (SELECT 1 FROM user_follows uf WHERE uf.follower_id = $${currentUidIdx} AND uf.following_id = p.user_id AND uf.status = 'accepted')`
+      );
+    }
 
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
     const orderBy =
-      sort === 'popular'
+      sort === 'tops'
         ? 'ORDER BY p.like_count DESC, p.created_at DESC'
-        : 'ORDER BY p.created_at DESC, p.id DESC';
+        : sort === 'popular'
+          ? 'ORDER BY (p.like_count + p.comments_count * 2 + p.plays_count) DESC, p.created_at DESC'
+          : 'ORDER BY p.created_at DESC, p.id DESC';
 
     values.push(safePagination.limit);
     const limitIdx = idx++;
@@ -136,7 +204,21 @@ async function findAll({
               EXISTS (
                 SELECT 1 FROM post_likes pl
                 WHERE pl.post_id = p.id AND pl.user_id = $${currentUidIdx}
-              ) AS is_liked
+              ) AS is_liked,
+              EXISTS (
+                SELECT 1 FROM post_inspirations pi
+                WHERE pi.post_id = p.id AND pi.user_id = $${currentUidIdx}
+              ) AS is_inspiration,
+              EXISTS (
+                SELECT 1 FROM user_follows uf
+                WHERE uf.follower_id = $${currentUidIdx} AND uf.following_id = p.user_id AND uf.status = 'accepted'
+              ) AS is_following_author,
+              COALESCE(
+                (SELECT uf.status FROM user_follows uf
+                 WHERE uf.follower_id = $${currentUidIdx} AND uf.following_id = p.user_id
+                 LIMIT 1),
+                'none'
+              ) AS author_follow_status
        FROM posts p
        JOIN users u ON u.id = p.user_id
        LEFT JOIN drawings d ON d.id = p.drawing_id
@@ -161,9 +243,39 @@ async function findAll({
   if (safeExcludeUserId) {
     items = items.filter((p) => p.user_id !== safeExcludeUserId);
   }
+  if (tab === 'pops') {
+    items = items.filter((p) => Boolean(p.has_timelapse && p.timelapse_video_url));
+  }
+  if (cleanSearch) {
+    items = items.filter((p) => {
+      const u = (store.users || []).find((entry) => entry.id === p.user_id);
+      const d = p.drawing_id ? (store.drawings || []).find((entry) => entry.id === p.drawing_id) : null;
+      return (
+        (p.caption && p.caption.toLowerCase().includes(cleanSearch)) ||
+        (d && d.title && d.title.toLowerCase().includes(cleanSearch)) ||
+        (u && u.name && u.name.toLowerCase().includes(cleanSearch)) ||
+        (u && u.username && u.username.toLowerCase().includes(cleanSearch))
+      );
+    });
+  }
+  if (sort === 'following') {
+    if (!currentUserId) return [];
+    const uid = Number(currentUserId);
+    const followedSet = new Set(
+      (store.user_follows || [])
+        .filter((f) => f.follower_id === uid && (f.status || 'accepted') === 'accepted')
+        .map((f) => f.following_id)
+    );
+    items = items.filter((p) => followedSet.has(p.user_id));
+  }
   items = items.slice().sort((a, b) => {
-    if (sort === 'popular') {
+    if (sort === 'tops') {
       return b.like_count - a.like_count || b.id - a.id;
+    }
+    if (sort === 'popular') {
+      const scoreA = (a.like_count || 0) + (a.comments_count || 0) * 2 + (a.plays_count || 0);
+      const scoreB = (b.like_count || 0) + (b.comments_count || 0) * 2 + (b.plays_count || 0);
+      return scoreB - scoreA || b.id - a.id;
     }
     return b.id - a.id;
   });
@@ -193,7 +305,21 @@ async function findById(id, currentUserId = null) {
               EXISTS (
                 SELECT 1 FROM post_likes pl
                 WHERE pl.post_id = p.id AND pl.user_id = $2
-              ) AS is_liked
+              ) AS is_liked,
+              EXISTS (
+                SELECT 1 FROM post_inspirations pi
+                WHERE pi.post_id = p.id AND pi.user_id = $2
+              ) AS is_inspiration,
+              EXISTS (
+                SELECT 1 FROM user_follows uf
+                WHERE uf.follower_id = $2 AND uf.following_id = p.user_id AND uf.status = 'accepted'
+              ) AS is_following_author,
+              COALESCE(
+                (SELECT uf.status FROM user_follows uf
+                 WHERE uf.follower_id = $2 AND uf.following_id = p.user_id
+                 LIMIT 1),
+                'none'
+              ) AS author_follow_status
        FROM posts p
        JOIN users u ON u.id = p.user_id
        LEFT JOIN drawings d ON d.id = p.drawing_id
@@ -251,6 +377,8 @@ async function removeOwned(id, userId) {
   );
   store.comments = store.comments.filter((c) => !removedCommentIds.has(c.id));
   store.comment_likes = (store.comment_likes || []).filter((l) => !removedCommentIds.has(l.comment_id));
+  store.post_inspirations = (store.post_inspirations || []).filter((pi) => pi.post_id !== numId);
+  store.post_reports = (store.post_reports || []).filter((r) => r.post_id !== numId);
   store.notifications = (store.notifications || []).filter((n) => n.post_id !== numId);
   db.saveJsonStore();
   return true;
@@ -371,4 +499,32 @@ async function toggleLike(postId, userId) {
   return { post_id: numPostId, liked, like_count: post.like_count };
 }
 
-module.exports = { create, findAll, findById, removeOwned, toggleLike };
+async function incrementPlays(postId) {
+  const numPostId = parsePositiveInt(postId, 'post_id');
+  if (db.getMode() === 'postgres') {
+    const { rows } = await db.getPool().query(
+      'UPDATE posts SET plays_count = plays_count + 1 WHERE id = $1 RETURNING id AS post_id, plays_count',
+      [numPostId]
+    );
+    return rows[0] || null;
+  }
+
+  const store = db.getJsonStore();
+  ensureJsonCollections(store);
+  const post = store.posts.find((p) => p.id === numPostId);
+  if (!post) return null;
+  post.plays_count = (post.plays_count || 0) + 1;
+  db.saveJsonStore();
+  return { post_id: numPostId, plays_count: post.plays_count };
+}
+
+module.exports = {
+  create,
+  findAll,
+  findById,
+  removeOwned,
+  toggleLike,
+  incrementPlays,
+  ensureJsonCollections,
+  enrichJsonPost,
+};

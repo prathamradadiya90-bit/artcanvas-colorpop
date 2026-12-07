@@ -2,16 +2,42 @@ const drawingModel = require('../../models/drawingModel');
 const libraryModel = require('../../models/libraryModel');
 const postModel = require('../../models/postModel');
 const commentModel = require('../../models/commentModel');
+const inspirationModel = require('../../models/inspirationModel');
+const reportModel = require('../../models/reportModel');
 const { uploadFile } = require('../../utils/storage');
 const { stripBaseUrl } = require('../../utils/url');
 const { formatDrawingForUser, formatPostForUser } = require('../../utils/formatters');
 const { success, error } = require('../../utils/response');
 
+function parseStringArray(raw) {
+  if (!raw) return [];
+  let arr = raw;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return [];
+    arr = trimmed.startsWith('[') ? JSON.parse(trimmed) : trimmed.split(',');
+  }
+  if (!Array.isArray(arr)) return [];
+  return arr.map((item) => String(item).trim()).filter(Boolean).slice(0, 30);
+}
+
 async function createPost(req, res, next) {
   try {
-    const { drawing_id, library_id, reference_image_url, caption, post_image_url } = req.body;
+    const {
+      drawing_id,
+      library_id,
+      reference_image_url,
+      caption,
+      post_image_url,
+      include_timelapse,
+      timelapse_video_url,
+      colors_used,
+      tools_used,
+    } = req.body;
     const postFile = req.file || (req.files && req.files.post_image && req.files.post_image[0]);
     const refFile = req.files && req.files.reference_image && req.files.reference_image[0];
+    const timelapseFile =
+      req.files && req.files.timelapse_video && req.files.timelapse_video[0];
 
     let resolvedDrawingId = null;
     let resolvedRefUrl = refFile
@@ -50,11 +76,44 @@ async function createPost(req, res, next) {
       return error(res, 'post_image file or post_image_url is required', 422);
     }
 
+    const toggleExplicitFalse = include_timelapse === false || include_timelapse === 'false';
+    const toggleExplicitTrue = include_timelapse === true || include_timelapse === 'true';
+
+    let timelapseUrl = null;
+    let hasTimelapse = false;
+    if (!toggleExplicitFalse) {
+      timelapseUrl = timelapseFile
+        ? await uploadFile(timelapseFile, `users/${req.user.id}/timelapses`)
+        : stripBaseUrl(timelapse_video_url, req) || null;
+
+      if (toggleExplicitTrue && !timelapseUrl) {
+        return error(
+          res,
+          'timelapse_video file or timelapse_video_url is required when include_timelapse is true',
+          422
+        );
+      }
+      hasTimelapse = Boolean(timelapseUrl);
+    }
+
+    let parsedColors = [];
+    let parsedTools = [];
+    try {
+      parsedColors = parseStringArray(colors_used);
+      parsedTools = parseStringArray(tools_used);
+    } catch (_err) {
+      return error(res, 'Invalid JSON in colors_used or tools_used', 400);
+    }
+
     const post = await postModel.create({
       userId: req.user.id,
       drawingId: resolvedDrawingId,
       referenceImageUrl: resolvedRefUrl,
       postImageUrl: imageUrl,
+      timelapseVideoUrl: timelapseUrl,
+      hasTimelapse,
+      colorsUsed: parsedColors,
+      toolsUsed: parsedTools,
       caption: caption ? String(caption).trim() : null,
     });
 
@@ -65,15 +124,18 @@ async function createPost(req, res, next) {
   }
 }
 
-async function listPosts(req, res, next) {
+async function listPostsByTab(req, res, next, forcedTab = null) {
   try {
-    const { user_id, drawing_id, sort, limit, offset } = req.query;
+    const { user_id, drawing_id, search, sort, limit, offset, tab: queryTab } = req.query;
+    const tab = forcedTab || (queryTab === 'pops' ? 'pops' : 'feed');
     const currentUserId = req.user ? req.user.id : null;
     const isProUser = Boolean(req.user && req.user.is_pro);
     const posts = await postModel.findAll({
       userId: user_id,
       drawingId: drawing_id,
       currentUserId,
+      tab,
+      search,
       sort,
       limit,
       offset,
@@ -86,7 +148,27 @@ async function listPosts(req, res, next) {
     const formatted = posts.map((p) =>
       formatPostForUser(p, isProUser, recentCommentsMap.get(p.id) || [])
     );
-    return success(res, { posts: formatted });
+    return success(res, { tab, posts: formatted });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+function listPosts(req, res, next) {
+  return listPostsByTab(req, res, next, null);
+}
+
+function listPops(req, res, next) {
+  return listPostsByTab(req, res, next, 'pops');
+}
+
+async function recordPlay(req, res, next) {
+  try {
+    const result = await postModel.incrementPlays(req.params.id);
+    if (!result) {
+      return error(res, 'Post not found', 404);
+    }
+    return success(res, result);
   } catch (err) {
     return next(err);
   }
@@ -200,4 +282,101 @@ async function toggleLike(req, res, next) {
   }
 }
 
-module.exports = { createPost, listPosts, getPostById, recreateFromPost, deletePost, toggleLike };
+async function toggleInspiration(req, res, next) {
+  try {
+    const result = await inspirationModel.toggle(req.user.id, req.params.id);
+    if (!result) return error(res, 'Post not found', 404);
+    return success(
+      res,
+      result,
+      result.saved ? 'Added to Inspirations' : 'Removed from Inspirations'
+    );
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function removeInspiration(req, res, next) {
+  try {
+    const result = await inspirationModel.setSaved(req.user.id, req.params.id, false);
+    if (!result) return error(res, 'Post not found', 404);
+    return success(res, result, 'Removed from Inspirations');
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function listInspirationsForUser(targetUserId, req, res, next) {
+  try {
+    const currentUserId = req.user ? req.user.id : null;
+    const isProUser = Boolean(req.user && req.user.is_pro);
+    const tab = req.query.tab === 'pops' ? 'pops' : 'all';
+    const result = await inspirationModel.listByUser({
+      targetUserId,
+      currentUserId,
+      tab,
+      limit: req.query.limit,
+      offset: req.query.offset,
+    });
+    if (!result) return error(res, 'User not found', 404);
+
+    const recentCommentsMap = await commentModel.getRecentByTargets({
+      targetType: 'post',
+      targetIds: result.posts.map((p) => p.id),
+      currentUserId,
+    });
+
+    return success(res, {
+      ...result,
+      posts: result.posts.map((p) =>
+        formatPostForUser(p, isProUser, recentCommentsMap.get(p.id) || [])
+      ),
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+function listMyInspirations(req, res, next) {
+  return listInspirationsForUser(req.user.id, req, res, next);
+}
+
+function listUserInspirations(req, res, next) {
+  return listInspirationsForUser(req.params.id, req, res, next);
+}
+
+async function reportPost(req, res, next) {
+  try {
+    const result = await reportModel.createReport({
+      postId: req.params.id,
+      reporterId: req.user.id,
+      reason: req.body && req.body.reason,
+      details: req.body && req.body.details,
+    });
+    if (result.status === 'not_found') return error(res, 'Post not found', 404);
+    return success(res, { report: result.report }, 'Post reported', 201);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+function getReportReasons(_req, res) {
+  return success(res, { reasons: reportModel.REPORT_REASONS });
+}
+
+module.exports = {
+  createPost,
+  listPosts,
+  listPops,
+  getPostById,
+  recreateFromPost,
+  recordPlay,
+  deletePost,
+  toggleLike,
+  toggleInspiration,
+  removeInspiration,
+  listMyInspirations,
+  listUserInspirations,
+  reportPost,
+  getReportReasons,
+};

@@ -1227,6 +1227,323 @@ describe('ART Canvas Draw Paint Color API', () => {
     });
   });
 
+  it('Feed & Pops tabs: include_timelapse toggle, video/image filtering, and play count', async () => {
+    // 1. Toggle include_timelapse=true without video -> 422
+    const missingVidRes = await fetch(`${baseUrl}/api/v1/user/posts`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({
+        drawing_id: 1,
+        post_image_url: '/uploads/users/2/posts/last-frame.png',
+        include_timelapse: true,
+      }),
+    });
+    assert.equal(missingVidRes.status, 422);
+
+    // 2. Toggle include_timelapse=false omits video even if URL is passed (image-only post)
+    const imgPostRes = await fetch(`${baseUrl}/api/v1/user/posts`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({
+        drawing_id: 1,
+        post_image_url: '/uploads/users/2/posts/feed-image.png',
+        include_timelapse: false,
+        timelapse_video_url: '/uploads/users/2/timelapses/ignored.mp4',
+        caption: 'Image only post',
+      }),
+    });
+    assert.equal(imgPostRes.status, 201);
+    const imgPost = (await imgPostRes.json()).data.post;
+    assert.equal(imgPost.has_timelapse, false);
+    assert.equal(imgPost.timelapse_video_url, null);
+    assert.equal(imgPost.media_type, 'image');
+
+    // 3. Toggle include_timelapse=true with timelapse_video_url creates video post (last frame + video)
+    const vidPostRes = await fetch(`${baseUrl}/api/v1/user/posts`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({
+        drawing_id: 1,
+        post_image_url: '/uploads/users/2/posts/vid-last-frame.png',
+        include_timelapse: true,
+        timelapse_video_url: '/uploads/users/2/timelapses/moon-glow.mp4',
+        caption: 'Drawing timelapse!',
+      }),
+    });
+    assert.equal(vidPostRes.status, 201);
+    const vidPost = (await vidPostRes.json()).data.post;
+    assert.equal(vidPost.has_timelapse, true);
+    assert.equal(vidPost.media_type, 'video');
+    assert.ok(vidPost.timelapse_video_url.includes('/uploads/users/2/timelapses/moon-glow.mp4'));
+    assert.ok(vidPost.post_image_url.includes('/uploads/users/2/posts/vid-last-frame.png'));
+
+    // 4. Feed tab returns both image and video posts
+    const feedRes = await fetch(`${baseUrl}/api/v1/user/posts?tab=feed`);
+    assert.equal(feedRes.status, 200);
+    const feedBody = await feedRes.json();
+    assert.equal(feedBody.data.tab, 'feed');
+    assert.ok(feedBody.data.posts.some((p) => p.id === imgPost.id));
+    assert.ok(feedBody.data.posts.some((p) => p.id === vidPost.id));
+
+    // 5. Pops tab (Reels) returns ONLY timelapse video posts
+    const popsRes = await fetch(`${baseUrl}/api/v1/user/posts/pops`);
+    assert.equal(popsRes.status, 200);
+    const popsBody = await popsRes.json();
+    assert.equal(popsBody.data.tab, 'pops');
+    assert.ok(popsBody.data.posts.some((p) => p.id === vidPost.id));
+    assert.equal(popsBody.data.posts.some((p) => p.id === imgPost.id), false);
+
+    // 6. Play endpoint increments plays_count
+    const playRes = await fetch(`${baseUrl}/api/v1/user/posts/${vidPost.id}/play`, {
+      method: 'POST',
+    });
+    assert.equal(playRes.status, 200);
+    assert.equal((await playRes.json()).data.plays_count, 1);
+
+    // Clean up
+    await fetch(`${baseUrl}/api/v1/user/posts/${imgPost.id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    await fetch(`${baseUrl}/api/v1/user/posts/${vidPost.id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+  });
+
+  it('Inspirations (Feed, Pops & Profile), Following sort, share_url, and Post Reporting', async () => {
+    // Admin creates a Feed image post and a Pops timelapse post
+    const feedPostRes = await fetch(`${baseUrl}/api/v1/user/posts`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        drawing_id: 1,
+        post_image_url: '/uploads/users/1/posts/insp-feed.png',
+        caption: 'Inspiration feed piece',
+      }),
+    });
+    assert.equal(feedPostRes.status, 201);
+    const feedPost = (await feedPostRes.json()).data.post;
+    assert.ok(feedPost.share_url.includes(`/api/v1/user/posts/${feedPost.id}`));
+
+    const popsPostRes = await fetch(`${baseUrl}/api/v1/user/posts`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        drawing_id: 1,
+        post_image_url: '/uploads/users/1/posts/insp-pop.png',
+        include_timelapse: true,
+        timelapse_video_url: '/uploads/users/1/timelapses/insp-pop.mp4',
+        caption: 'Inspiration pop reel',
+      }),
+    });
+    assert.equal(popsPostRes.status, 201);
+    const popsPost = (await popsPostRes.json()).data.post;
+
+    // userToken saves both Feed & Pops posts to Inspirations
+    const saveFeedInsp = await fetch(`${baseUrl}/api/v1/user/posts/${feedPost.id}/inspiration`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    assert.equal(saveFeedInsp.status, 200);
+    assert.equal((await saveFeedInsp.json()).data.is_inspiration, true);
+
+    const savePopInsp = await fetch(`${baseUrl}/api/v1/user/posts/${popsPost.id}/inspiration`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    assert.equal(savePopInsp.status, 200);
+    assert.equal((await savePopInsp.json()).data.saved, true);
+
+    // Feed & Pops show is_inspiration: true for userToken
+    const feedListBody = await (
+      await fetch(`${baseUrl}/api/v1/user/posts`, {
+        headers: { Authorization: `Bearer ${userToken}` },
+      })
+    ).json();
+    assert.equal(
+      feedListBody.data.posts.find((p) => p.id === feedPost.id).is_inspiration,
+      true
+    );
+
+    const popsListBody = await (
+      await fetch(`${baseUrl}/api/v1/user/posts/pops`, {
+        headers: { Authorization: `Bearer ${userToken}` },
+      })
+    ).json();
+    assert.equal(
+      popsListBody.data.posts.find((p) => p.id === popsPost.id).is_inspiration,
+      true
+    );
+
+    // Profile Inspirations shows both on user's profile and supports ?tab=pops + inspirations_count
+    const meProfileBody = await (
+      await fetch(`${baseUrl}/api/v1/user/profile`, {
+        headers: { Authorization: `Bearer ${userToken}` },
+      })
+    ).json();
+    assert.equal(meProfileBody.data.counts.inspirations_count, 2);
+    const myUserId = meProfileBody.data.user.id;
+
+    const myInspBody = await (
+      await fetch(`${baseUrl}/api/v1/user/profile/inspirations`, {
+        headers: { Authorization: `Bearer ${userToken}` },
+      })
+    ).json();
+    assert.equal(myInspBody.data.total, 2);
+
+    const pubInspPopsBody = await (
+      await fetch(`${baseUrl}/api/v1/user/users/${myUserId}/inspirations?tab=pops`)
+    ).json();
+    assert.equal(pubInspPopsBody.data.total, 1);
+    assert.equal(pubInspPopsBody.data.posts[0].id, popsPost.id);
+
+    // Following sort in Feed
+    await fetch(`${baseUrl}/api/v1/user/users/1/follow`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    const followingFeedBody = await (
+      await fetch(`${baseUrl}/api/v1/user/posts?sort=following`, {
+        headers: { Authorization: `Bearer ${userToken}` },
+      })
+    ).json();
+    assert.ok(followingFeedBody.data.posts.some((p) => p.id === feedPost.id));
+    await fetch(`${baseUrl}/api/v1/user/users/1/follow`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+
+    // Remove from Inspirations
+    const removeInsp = await fetch(`${baseUrl}/api/v1/user/posts/${feedPost.id}/inspiration`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    assert.equal(removeInsp.status, 200);
+    assert.equal((await removeInsp.json()).data.is_inspiration, false);
+
+    // Report reasons & reporting a post (rejects self-report 400 and duplicate 409)
+    const reasonsRes = await fetch(`${baseUrl}/api/v1/user/posts/report-reasons`);
+    assert.equal(reasonsRes.status, 200);
+    assert.ok((await reasonsRes.json()).data.reasons.includes('inappropriate'));
+
+    const selfReportRes = await fetch(`${baseUrl}/api/v1/user/posts/${feedPost.id}/report`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ reason: 'spam' }),
+    });
+    assert.equal(selfReportRes.status, 400);
+
+    const reportRes = await fetch(`${baseUrl}/api/v1/user/posts/${feedPost.id}/report`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({ reason: 'inappropriate', details: 'Off-topic artwork' }),
+    });
+    assert.equal(reportRes.status, 201);
+    assert.equal((await reportRes.json()).data.report.reason, 'inappropriate');
+
+    const dupReportRes = await fetch(`${baseUrl}/api/v1/user/posts/${feedPost.id}/report`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({ reason: 'spam' }),
+    });
+    assert.equal(dupReportRes.status, 409);
+
+    // Clean up posts
+    await fetch(`${baseUrl}/api/v1/user/posts/${feedPost.id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    await fetch(`${baseUrl}/api/v1/user/posts/${popsPost.id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+  });
+
+  it('Feed search, user search, palette strip (colors_used/tools_used), and is_following_author on posts', async () => {
+    const createRes = await fetch(`${baseUrl}/api/v1/user/posts`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        drawing_id: 1,
+        post_image_url: '/uploads/users/1/posts/palette-post.png',
+        caption: 'Emerald Princess artwork',
+        colors_used: ['#0B5345', '#D4AC0D', '#5B3A29'],
+        tools_used: ['bucket', 'brush', 'pen'],
+      }),
+    });
+    assert.equal(createRes.status, 201);
+    const createdPost = (await createRes.json()).data.post;
+    assert.deepEqual(createdPost.colors_used, ['#0B5345', '#D4AC0D', '#5B3A29']);
+    assert.deepEqual(createdPost.tools_used, ['bucket', 'brush', 'pen']);
+
+    // Follow admin so is_following_author becomes true
+    await fetch(`${baseUrl}/api/v1/user/users/1/follow`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+
+    // Search posts by caption
+    const postSearchRes = await fetch(
+      `${baseUrl}/api/v1/user/posts?search=emerald&sort=popular`,
+      { headers: { Authorization: `Bearer ${userToken}` } }
+    );
+    assert.equal(postSearchRes.status, 200);
+    const postSearchBody = await postSearchRes.json();
+    const foundPost = postSearchBody.data.posts.find((p) => p.id === createdPost.id);
+    assert.ok(foundPost);
+    assert.equal(foundPost.is_following_author, true);
+    assert.equal(foundPost.author_follow_status, 'accepted');
+    assert.deepEqual(foundPost.colors_used, ['#0B5345', '#D4AC0D', '#5B3A29']);
+
+    // Search users by username
+    const userSearchRes = await fetch(`${baseUrl}/api/v1/user/users?search=admin`, {
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    assert.equal(userSearchRes.status, 200);
+    const userSearchBody = await userSearchRes.json();
+    const foundAdmin = userSearchBody.data.users.find((u) => u.id === 1);
+    assert.ok(foundAdmin);
+    assert.equal(foundAdmin.is_following, true);
+
+    // Clean up
+    await fetch(`${baseUrl}/api/v1/user/users/1/follow`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    await fetch(`${baseUrl}/api/v1/user/posts/${createdPost.id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+  });
+
   it('DELETE library item and admin drawing', async () => {
     const delLib = await fetch(`${baseUrl}/api/v1/user/library/${createdLibraryId}`, {
       method: 'DELETE',

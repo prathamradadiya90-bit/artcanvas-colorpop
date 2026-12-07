@@ -47,8 +47,21 @@ function formatPostForUser(post, isProUser, recentComments = []) {
     isProUser
   );
 
+  const hasTimelapse = Boolean(post.has_timelapse && post.timelapse_video_url);
+
   return {
     ...rest,
+    timelapse_video_url: hasTimelapse ? post.timelapse_video_url : null,
+    has_timelapse: hasTimelapse,
+    media_type: hasTimelapse ? 'video' : 'image',
+    colors_used: Array.isArray(post.colors_used) ? post.colors_used : [],
+    tools_used: Array.isArray(post.tools_used) ? post.tools_used : [],
+    plays_count: Number(post.plays_count || 0),
+    is_liked: Boolean(post.is_liked),
+    is_inspiration: Boolean(post.is_inspiration),
+    is_following_author: Boolean(post.is_following_author),
+    author_follow_status: post.author_follow_status || 'none',
+    share_url: `/api/v1/user/posts/${post.id}`,
     reference_image_url: drawing.reference_image_url,
     is_custom_reference: !post.drawing_id,
     comments_count: post.comments_count || 0,
