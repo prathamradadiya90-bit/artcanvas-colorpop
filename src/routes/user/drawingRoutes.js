@@ -8,6 +8,7 @@ const drawingComments = makeCommentHandlers('drawing');
 
 router.get('/categories', drawingController.listCategories);
 router.get('/trending', optionalAuth, drawingController.getTrending);
+router.get('/suggestions', optionalAuth, drawingController.getSuggestions);
 router.get('/', optionalAuth, drawingController.listDrawings);
 router.get('/:id/recommended', optionalAuth, drawingController.getRecommendedPosts);
 router.get('/:id/comments', optionalAuth, drawingComments.listComments);

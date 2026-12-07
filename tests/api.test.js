@@ -1544,6 +1544,135 @@ describe('ART Canvas Draw Paint Color API', () => {
     });
   });
 
+  it('POST /api/v1/user/posts enforces 200-char caption limit', async () => {
+    const overRes = await fetch(`${baseUrl}/api/v1/user/posts`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({
+        drawing_id: 1,
+        post_image_url: '/uploads/users/2/posts/caption-over.png',
+        caption: 'a'.repeat(201),
+      }),
+    });
+    assert.equal(overRes.status, 400);
+    const overBody = await overRes.json();
+    assert.match(overBody.message, /200 characters/);
+
+    const okRes = await fetch(`${baseUrl}/api/v1/user/posts`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({
+        drawing_id: 1,
+        post_image_url: '/uploads/users/2/posts/caption-ok.png',
+        caption: 'a'.repeat(200),
+      }),
+    });
+    assert.equal(okRes.status, 201);
+    const okBody = await okRes.json();
+    assert.equal(okBody.data.post.caption.length, 200);
+
+    await fetch(`${baseUrl}/api/v1/user/posts/${okBody.data.post.id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+  });
+
+  it('Saved screen: freehand save, library item detail, suggestions, and is_favorite bookmark', async () => {
+    // 1. Save pure freehand artwork (no drawing_id, no reference_image)
+    const saveFreehandRes = await fetch(`${baseUrl}/api/v1/user/library/reference`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({
+        colored_image_url: '/uploads/users/2/colored/freehand-sketch.png',
+        fill_data: { strokes: [{ color: '#FF3B30' }] },
+        is_completed: true,
+      }),
+    });
+    assert.equal(saveFreehandRes.status, 201);
+    const savedItem = (await saveFreehandRes.json()).data.item;
+    assert.equal(savedItem.drawing_id, null);
+    assert.equal(savedItem.is_freehand, true);
+    assert.equal(savedItem.is_custom_reference, false);
+    assert.equal(savedItem.title, 'Freehand Drawing');
+    assert.ok(savedItem.thumbnail_url.includes('/uploads/users/2/colored/freehand-sketch.png'));
+
+    // 2. Fetch single library item by ID
+    const detailRes = await fetch(`${baseUrl}/api/v1/user/library/${savedItem.id}`, {
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    assert.equal(detailRes.status, 200);
+    const detailItem = (await detailRes.json()).data.item;
+    assert.equal(detailItem.id, savedItem.id);
+    assert.equal(detailItem.is_freehand, true);
+
+    // 3. Publish freehand artwork in Community
+    const publishRes = await fetch(`${baseUrl}/api/v1/user/posts`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({
+        library_id: savedItem.id,
+        post_image_url: '/uploads/users/2/posts/freehand-post.png',
+        caption: 'My freehand sketch',
+      }),
+    });
+    assert.equal(publishRes.status, 201);
+    const publishedPost = (await publishRes.json()).data.post;
+    assert.equal(publishedPost.is_freehand, true);
+    assert.equal(publishedPost.is_custom_reference, false);
+    assert.equal(publishedPost.drawing, null);
+
+    // 4. Toggle bookmark on drawing #2 and fetch "Other drawings you might enjoy"
+    await fetch(`${baseUrl}/api/v1/user/favorites/toggle`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({ drawing_id: 2 }),
+    });
+
+    const sugRes = await fetch(`${baseUrl}/api/v1/user/drawings/suggestions?exclude_drawing_id=1&limit=6`, {
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    assert.equal(sugRes.status, 200);
+    const sugDrawings = (await sugRes.json()).data.drawings;
+    assert.equal(sugDrawings.length, 6);
+    assert.equal(sugDrawings.some((d) => d.id === 1), false);
+    const favDrawing = sugDrawings.find((d) => d.id === 2);
+    assert.ok(favDrawing);
+    assert.equal(favDrawing.is_favorite, true);
+
+    // Un-toggle favorite & clean up
+    await fetch(`${baseUrl}/api/v1/user/favorites/toggle`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({ drawing_id: 2 }),
+    });
+    await fetch(`${baseUrl}/api/v1/user/posts/${publishedPost.id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    await fetch(`${baseUrl}/api/v1/user/library/${savedItem.id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+  });
+
   it('DELETE library item and admin drawing', async () => {
     const delLib = await fetch(`${baseUrl}/api/v1/user/library/${createdLibraryId}`, {
       method: 'DELETE',

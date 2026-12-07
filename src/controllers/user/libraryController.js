@@ -18,10 +18,23 @@ async function getLibrary(req, res, next) {
   }
 }
 
+async function getLibraryItem(req, res, next) {
+  try {
+    const item = await libraryModel.findByIdOwned(req.params.id, req.user.id);
+    if (!item) {
+      return error(res, 'Library item not found', 404);
+    }
+    return success(res, { item });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 async function saveToLibrary(req, res, next) {
   try {
-    const { drawing_id, fill_data, is_completed, colored_image_url, reference_image_url, title, library_id } = req.body;
-    if (!drawing_id && (reference_image_url || library_id)) {
+    const { drawing_id, fill_data, is_completed, colored_image_url, reference_image_url, library_id } = req.body;
+    const hasColoredUpload = Boolean(req.file || (req.files && req.files.colored_image && req.files.colored_image[0]));
+    if (!drawing_id && (reference_image_url || library_id || hasColoredUpload || colored_image_url)) {
       return saveReferenceDrawing(req, res, next);
     }
     if (!drawing_id) {
@@ -74,10 +87,6 @@ async function saveReferenceDrawing(req, res, next) {
       ? await uploadFile(refFile, `users/${req.user.id}/references`)
       : stripBaseUrl(reference_image_url, req) || null;
 
-    if (!library_id && !refUrl) {
-      return error(res, 'reference_image file or reference_image_url is required', 422);
-    }
-
     const coloredUrl = coloredFile
       ? await uploadFile(coloredFile, `users/${req.user.id}/colored`)
       : stripBaseUrl(colored_image_url, req) || null;
@@ -89,10 +98,19 @@ async function saveReferenceDrawing(req, res, next) {
       return error(res, 'Invalid JSON in fill_data', 400);
     }
 
+    const hasFillData = Boolean(
+      parsedFillData && typeof parsedFillData === 'object' && Object.keys(parsedFillData).length > 0
+    );
+
+    if (!library_id && !refUrl && !coloredUrl && !hasFillData) {
+      return error(res, 'reference_image, colored_image, or fill_data is required', 422);
+    }
+
+    const defaultTitle = refUrl ? 'Custom Reference' : 'Freehand Drawing';
     const entry = await libraryModel.saveCustomReference({
       userId: req.user.id,
       libraryId: library_id || null,
-      title: title || (library_id ? undefined : 'Custom Reference'),
+      title: title || (library_id ? undefined : defaultTitle),
       referenceImageUrl: refUrl,
       coloredImageUrl: coloredUrl,
       fillData: parsedFillData,
@@ -126,4 +144,4 @@ async function deleteFromLibrary(req, res, next) {
   }
 }
 
-module.exports = { getLibrary, saveToLibrary, saveReferenceDrawing, deleteFromLibrary };
+module.exports = { getLibrary, getLibraryItem, saveToLibrary, saveReferenceDrawing, deleteFromLibrary };

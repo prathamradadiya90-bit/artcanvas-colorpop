@@ -117,4 +117,22 @@ async function toggle(userId, drawingId) {
   return { drawing_id: numDrawingId, is_favorite: true };
 }
 
-module.exports = { findByUser, add, toggle };
+async function getFavoriteSet(userId) {
+  if (!userId) return new Set();
+  const numUserId = Number(userId);
+  if (db.getMode() === 'postgres') {
+    const { rows } = await db.getPool().query(
+      'SELECT drawing_id FROM favorites WHERE user_id = $1',
+      [numUserId]
+    );
+    return new Set(rows.map((r) => r.drawing_id));
+  }
+
+  const store = db.getJsonStore();
+  ensureJsonFavorites(store);
+  return new Set(
+    store.favorites.filter((f) => f.user_id === numUserId).map((f) => f.drawing_id)
+  );
+}
+
+module.exports = { findByUser, getFavoriteSet, add, toggle };

@@ -5,15 +5,17 @@ function formatJsonLibraryEntry(entry, store) {
   const d = entry.drawing_id ? store.drawings.find((item) => item.id === entry.drawing_id) : null;
   const c = d ? store.categories.find((cat) => cat.id === d.category_id) : null;
   const refUrl = d ? d.reference_image_url : entry.reference_image_url || null;
+  const defaultTitle = refUrl ? 'Custom Reference' : 'Freehand Drawing';
   return {
     ...entry,
-    title: d ? d.title : entry.title || 'Custom Reference',
+    title: d ? d.title : entry.title || defaultTitle,
     line_art_url: d ? d.line_art_url : null,
     reference_image_url: refUrl,
-    thumbnail_url: d ? d.thumbnail_url : refUrl,
+    thumbnail_url: d ? d.thumbnail_url : refUrl || entry.colored_image_url || null,
     is_pro: d ? d.is_pro : false,
     category_name: c ? c.name : null,
-    is_custom_reference: !entry.drawing_id,
+    is_custom_reference: !entry.drawing_id && Boolean(refUrl),
+    is_freehand: !entry.drawing_id && !refUrl,
   };
 }
 
@@ -22,13 +24,18 @@ async function findByUser(userId) {
   if (db.getMode() === 'postgres') {
     const { rows } = await db.getPool().query(
       `SELECT ul.*,
-              COALESCE(d.title, ul.title, 'Custom Reference') AS title,
+              COALESCE(
+                d.title,
+                ul.title,
+                CASE WHEN ul.reference_image_url IS NOT NULL THEN 'Custom Reference' ELSE 'Freehand Drawing' END
+              ) AS title,
               d.line_art_url,
               COALESCE(d.reference_image_url, ul.reference_image_url) AS reference_image_url,
-              COALESCE(d.thumbnail_url, ul.reference_image_url) AS thumbnail_url,
+              COALESCE(d.thumbnail_url, ul.reference_image_url, ul.colored_image_url) AS thumbnail_url,
               COALESCE(d.is_pro, false) AS is_pro,
               c.name AS category_name,
-              (ul.drawing_id IS NULL) AS is_custom_reference
+              (ul.drawing_id IS NULL AND ul.reference_image_url IS NOT NULL) AS is_custom_reference,
+              (ul.drawing_id IS NULL AND ul.reference_image_url IS NULL) AS is_freehand
        FROM user_library ul
        LEFT JOIN drawings d ON d.id = ul.drawing_id
        LEFT JOIN categories c ON c.id = d.category_id
@@ -36,7 +43,11 @@ async function findByUser(userId) {
        ORDER BY ul.updated_at DESC, ul.id DESC`,
       [numUserId]
     );
-    return rows.map((r) => ({ ...r, is_custom_reference: Boolean(r.is_custom_reference) }));
+    return rows.map((r) => ({
+      ...r,
+      is_custom_reference: Boolean(r.is_custom_reference),
+      is_freehand: Boolean(r.is_freehand),
+    }));
   }
 
   const store = db.getJsonStore();
@@ -52,20 +63,31 @@ async function findByIdOwned(id, userId) {
   if (db.getMode() === 'postgres') {
     const { rows } = await db.getPool().query(
       `SELECT ul.*,
-              COALESCE(d.title, ul.title, 'Custom Reference') AS title,
+              COALESCE(
+                d.title,
+                ul.title,
+                CASE WHEN ul.reference_image_url IS NOT NULL THEN 'Custom Reference' ELSE 'Freehand Drawing' END
+              ) AS title,
               d.line_art_url,
               COALESCE(d.reference_image_url, ul.reference_image_url) AS reference_image_url,
-              COALESCE(d.thumbnail_url, ul.reference_image_url) AS thumbnail_url,
+              COALESCE(d.thumbnail_url, ul.reference_image_url, ul.colored_image_url) AS thumbnail_url,
               COALESCE(d.is_pro, false) AS is_pro,
               c.name AS category_name,
-              (ul.drawing_id IS NULL) AS is_custom_reference
+              (ul.drawing_id IS NULL AND ul.reference_image_url IS NOT NULL) AS is_custom_reference,
+              (ul.drawing_id IS NULL AND ul.reference_image_url IS NULL) AS is_freehand
        FROM user_library ul
        LEFT JOIN drawings d ON d.id = ul.drawing_id
        LEFT JOIN categories c ON c.id = d.category_id
        WHERE ul.id = $1 AND ul.user_id = $2`,
       [numId, numUserId]
     );
-    return rows[0] ? { ...rows[0], is_custom_reference: Boolean(rows[0].is_custom_reference) } : null;
+    return rows[0]
+      ? {
+          ...rows[0],
+          is_custom_reference: Boolean(rows[0].is_custom_reference),
+          is_freehand: Boolean(rows[0].is_freehand),
+        }
+      : null;
   }
 
   const store = db.getJsonStore();

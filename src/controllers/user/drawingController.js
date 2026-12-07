@@ -2,6 +2,7 @@ const categoryModel = require('../../models/categoryModel');
 const drawingModel = require('../../models/drawingModel');
 const postModel = require('../../models/postModel');
 const commentModel = require('../../models/commentModel');
+const favoriteModel = require('../../models/favoriteModel');
 const catalogMetaModel = require('../../models/catalogMetaModel');
 const { formatDrawingForUser, formatPostForUser } = require('../../utils/formatters');
 const { success, error } = require('../../utils/response');
@@ -37,17 +38,21 @@ async function listDrawings(req, res, next) {
     const { category_id, search, is_pro, sort, limit = 30, offset = 0 } = req.query;
     const isProFilter = is_pro === 'true' ? true : is_pro === 'false' ? false : undefined;
     const isProUser = Boolean(req.user && req.user.is_pro);
+    const currentUserId = req.user ? req.user.id : null;
 
-    const drawings = await drawingModel.findAll({
-      categoryId: category_id,
-      search,
-      isPro: isProFilter,
-      sort,
-      limit,
-      offset,
-    });
+    const [drawings, favoriteSet] = await Promise.all([
+      drawingModel.findAll({
+        categoryId: category_id,
+        search,
+        isPro: isProFilter,
+        sort,
+        limit,
+        offset,
+      }),
+      favoriteModel.getFavoriteSet(currentUserId),
+    ]);
 
-    const data = drawings.map((d) => formatDrawingForUser(d, isProUser));
+    const data = drawings.map((d) => formatDrawingForUser(d, isProUser, favoriteSet));
 
     return success(res, { changed: true, timestamp, drawings: data });
   } catch (err) {
@@ -60,7 +65,10 @@ async function getTrending(req, res, next) {
     const limit = Number(req.query.limit) || 20;
     const isProUser = Boolean(req.user && req.user.is_pro);
     const currentUserId = req.user ? req.user.id : null;
-    const drawings = await drawingModel.findAll({ sort: 'trending', limit });
+    const [drawings, favoriteSet] = await Promise.all([
+      drawingModel.findAll({ sort: 'trending', limit }),
+      favoriteModel.getFavoriteSet(currentUserId),
+    ]);
     const recentCommentsMap = await commentModel.getRecentByTargets({
       targetType: 'drawing',
       targetIds: drawings.map((d) => d.id),
@@ -68,11 +76,43 @@ async function getTrending(req, res, next) {
     });
 
     const data = drawings.map((d) => ({
-      ...formatDrawingForUser(d, isProUser),
+      ...formatDrawingForUser(d, isProUser, favoriteSet),
       recent_comments: recentCommentsMap.get(d.id) || [],
     }));
 
     return success(res, { drawings: data });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function getSuggestions(req, res, next) {
+  try {
+    const excludeDrawingId = req.query.exclude_drawing_id || req.query.drawing_id || null;
+    let preferredCategoryId = req.query.category_id || null;
+    const isProUser = Boolean(req.user && req.user.is_pro);
+    const currentUserId = req.user ? req.user.id : null;
+
+    if (excludeDrawingId && !preferredCategoryId) {
+      const sourceDrawing = await drawingModel.findById(excludeDrawingId);
+      if (sourceDrawing) {
+        preferredCategoryId = sourceDrawing.category_id;
+      }
+    }
+
+    const [drawings, favoriteSet] = await Promise.all([
+      drawingModel.findSuggestions({
+        excludeDrawingId,
+        categoryId: preferredCategoryId,
+        limit: req.query.limit,
+        offset: req.query.offset,
+      }),
+      favoriteModel.getFavoriteSet(currentUserId),
+    ]);
+
+    return success(res, {
+      drawings: drawings.map((d) => formatDrawingForUser(d, isProUser, favoriteSet)),
+    });
   } catch (err) {
     return next(err);
   }
@@ -89,7 +129,7 @@ async function getDrawingById(req, res, next) {
     const isProUser = Boolean(req.user && req.user.is_pro);
     const currentUserId = req.user ? req.user.id : null;
 
-    const [recommendedPosts, recentDrawingComments] = await Promise.all([
+    const [recommendedPosts, recentDrawingComments, favoriteSet] = await Promise.all([
       postModel.findAll({
         drawingId: drawing.id,
         excludeUserId: currentUserId,
@@ -103,6 +143,7 @@ async function getDrawingById(req, res, next) {
         targetIds: [drawing.id],
         currentUserId,
       }),
+      favoriteModel.getFavoriteSet(currentUserId),
     ]);
 
     const recentPostComments = await commentModel.getRecentByTargets({
@@ -115,7 +156,8 @@ async function getDrawingById(req, res, next) {
       drawing: {
         ...formatDrawingForUser(
           { ...drawing, views_count: drawing.views_count + 1 },
-          isProUser
+          isProUser,
+          favoriteSet
         ),
         recent_comments: recentDrawingComments.get(drawing.id) || [],
       },
@@ -169,6 +211,7 @@ module.exports = {
   listCategories,
   listDrawings,
   getTrending,
+  getSuggestions,
   getDrawingById,
   getRecommendedPosts,
   formatDrawingForUser,

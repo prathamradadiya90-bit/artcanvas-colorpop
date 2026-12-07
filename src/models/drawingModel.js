@@ -204,6 +204,71 @@ async function remove(id) {
   return true;
 }
 
+async function findSuggestions({ excludeDrawingId = null, categoryId = null, limit = 10, offset = 0 } = {}) {
+  const safePagination = parsePagination({ limit, offset }, { defaultLimit: 10, maxLimit: 50 });
+  const safeExcludeId =
+    excludeDrawingId !== undefined && excludeDrawingId !== null && excludeDrawingId !== ''
+      ? parsePositiveInt(excludeDrawingId, 'drawing_id')
+      : null;
+  const safeCategoryId =
+    categoryId !== undefined && categoryId !== null && categoryId !== ''
+      ? parsePositiveInt(categoryId, 'category_id')
+      : null;
+
+  if (db.getMode() === 'postgres') {
+    const conditions = ['d.is_active = true'];
+    const values = [];
+    let idx = 1;
+
+    if (safeExcludeId) {
+      conditions.push(`d.id <> $${idx++}`);
+      values.push(safeExcludeId);
+    }
+
+    let orderBy = 'ORDER BY d.likes_count DESC, d.views_count DESC, d.id DESC';
+    if (safeCategoryId) {
+      values.push(safeCategoryId);
+      const catIdx = idx++;
+      orderBy = `ORDER BY (d.category_id = $${catIdx}) DESC, d.likes_count DESC, d.views_count DESC, d.id DESC`;
+    }
+
+    values.push(safePagination.limit);
+    const limitIdx = idx++;
+    values.push(safePagination.offset);
+    const offsetIdx = idx++;
+
+    const { rows } = await db.getPool().query(
+      `SELECT d.*, c.name AS category_name, c.slug AS category_slug
+       FROM drawings d
+       JOIN categories c ON c.id = d.category_id
+       WHERE ${conditions.join(' AND ')}
+       ${orderBy}
+       LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
+      values
+    );
+    return rows;
+  }
+
+  const store = db.getJsonStore();
+  let items = store.drawings.filter((d) => d.is_active);
+  if (safeExcludeId) {
+    items = items.filter((d) => d.id !== safeExcludeId);
+  }
+
+  items = items.slice().sort((a, b) => {
+    if (safeCategoryId) {
+      const aMatch = a.category_id === safeCategoryId ? 1 : 0;
+      const bMatch = b.category_id === safeCategoryId ? 1 : 0;
+      if (bMatch !== aMatch) return bMatch - aMatch;
+    }
+    return b.likes_count - a.likes_count || b.views_count - a.views_count || b.id - a.id;
+  });
+
+  return items
+    .slice(safePagination.offset, safePagination.offset + safePagination.limit)
+    .map((d) => enrichDrawing(d, store.categories));
+}
+
 async function countAll() {
   if (db.getMode() === 'postgres') {
     const { rows } = await db.getPool().query('SELECT COUNT(*)::int AS count FROM drawings');
@@ -212,4 +277,4 @@ async function countAll() {
   return db.getJsonStore().drawings.length;
 }
 
-module.exports = { findAll, findById, incrementViews, create, update, remove, countAll };
+module.exports = { findAll, findSuggestions, findById, incrementViews, create, update, remove, countAll };

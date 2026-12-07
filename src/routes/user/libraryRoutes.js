@@ -7,6 +7,7 @@ const router = express.Router();
 
 router.use(authenticate);
 router.get('/', libraryController.getLibrary);
+router.get('/:id', libraryController.getLibraryItem);
 router.post('/', upload.single('colored_image'), libraryController.saveToLibrary);
 router.post(
   '/reference',

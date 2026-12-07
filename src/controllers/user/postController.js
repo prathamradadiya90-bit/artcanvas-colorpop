@@ -9,6 +9,8 @@ const { stripBaseUrl } = require('../../utils/url');
 const { formatDrawingForUser, formatPostForUser } = require('../../utils/formatters');
 const { success, error } = require('../../utils/response');
 
+const MAX_CAPTION_LENGTH = 200;
+
 function parseStringArray(raw) {
   if (!raw) return [];
   let arr = raw;
@@ -34,6 +36,12 @@ async function createPost(req, res, next) {
       colors_used,
       tools_used,
     } = req.body;
+
+    const trimmedCaption = caption !== undefined && caption !== null ? String(caption).trim() : '';
+    if (trimmedCaption.length > MAX_CAPTION_LENGTH) {
+      return error(res, `Caption must be at most ${MAX_CAPTION_LENGTH} characters`, 400);
+    }
+
     const postFile = req.file || (req.files && req.files.post_image && req.files.post_image[0]);
     const refFile = req.files && req.files.reference_image && req.files.reference_image[0];
     const timelapseFile =
@@ -62,10 +70,6 @@ async function createPost(req, res, next) {
       if (!resolvedRefUrl && !resolvedDrawingId) {
         resolvedRefUrl = libItem.reference_image_url || null;
       }
-    }
-
-    if (!resolvedDrawingId && !resolvedRefUrl) {
-      return error(res, 'drawing_id or reference_image is required', 422);
     }
 
     const imageUrl = postFile
@@ -114,7 +118,7 @@ async function createPost(req, res, next) {
       hasTimelapse,
       colorsUsed: parsedColors,
       toolsUsed: parsedTools,
-      caption: caption ? String(caption).trim() : null,
+      caption: trimmedCaption || null,
     });
 
     const isProUser = Boolean(req.user && req.user.is_pro);

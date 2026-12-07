@@ -1,5 +1,6 @@
 const categoryModel = require('../../models/categoryModel');
 const drawingModel = require('../../models/drawingModel');
+const favoriteModel = require('../../models/favoriteModel');
 const catalogMetaModel = require('../../models/catalogMetaModel');
 const { formatDrawingForUser } = require('./drawingController');
 const { SUBSCRIPTION_PLANS } = require('../../models/seedData');
@@ -24,9 +25,11 @@ async function getHomeFeed(req, res, next) {
     }
 
     const limitPerCategory = Number(req.query.limit) || 6;
-    const [categories, drawings] = await Promise.all([
+    const currentUserId = req.user ? req.user.id : null;
+    const [categories, drawings, favoriteSet] = await Promise.all([
       categoryModel.findAll(),
       drawingModel.findAll({ limit: 200 }),
+      favoriteModel.getFavoriteSet(currentUserId),
     ]);
 
     const isProUser = Boolean(req.user && req.user.is_pro);
@@ -36,7 +39,7 @@ async function getHomeFeed(req, res, next) {
       const catDrawings = drawings
         .filter((d) => d.category_id === cat.id)
         .slice(0, limitPerCategory)
-        .map((d) => formatDrawingForUser(d, isProUser));
+        .map((d) => formatDrawingForUser(d, isProUser, favoriteSet));
 
       return {
         id: cat.id,
