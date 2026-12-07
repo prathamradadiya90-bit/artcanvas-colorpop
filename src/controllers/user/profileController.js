@@ -41,6 +41,9 @@ async function updateProfile(req, res, next) {
         fields.bio = trimmedBio;
       }
     }
+  if (req.body.is_private !== undefined) {
+      fields.is_private = req.body.is_private === true || req.body.is_private === 'true';
+    }
     if (req.file) {
       fields.avatar_url = await uploadFile(req.file, `users/${req.user.id}/avatar`);
     }

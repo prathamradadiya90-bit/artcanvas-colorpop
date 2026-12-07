@@ -135,6 +135,7 @@ async function create({
     role,
     avatar_url: avatarUrl,
     bio,
+    is_private: false,
     is_pro: false,
     trial_ends_at: null,
     created_at: now,
@@ -164,7 +165,7 @@ async function update(id, fields) {
   }
 
   if (db.getMode() === 'postgres') {
-    const allowed = ['name', 'username', 'avatar_url', 'bio', 'is_pro', 'trial_ends_at', 'google_id', 'auth_provider'];
+    const allowed = ['name', 'username', 'avatar_url', 'bio', 'is_private', 'is_pro', 'trial_ends_at', 'google_id', 'auth_provider'];
     const sets = [];
     const values = [];
     let idx = 1;
@@ -200,6 +201,7 @@ async function update(id, fields) {
   if (nextFields.username !== undefined) user.username = nextFields.username;
   if (nextFields.avatar_url !== undefined) user.avatar_url = nextFields.avatar_url;
   if (nextFields.bio !== undefined) user.bio = nextFields.bio;
+  if (nextFields.is_private !== undefined) user.is_private = Boolean(nextFields.is_private);
   if (nextFields.is_pro !== undefined) user.is_pro = nextFields.is_pro;
   if (nextFields.trial_ends_at !== undefined) user.trial_ends_at = nextFields.trial_ends_at;
   if (nextFields.google_id !== undefined) user.google_id = nextFields.google_id;
@@ -226,8 +228,8 @@ async function getProfileCounts(userId) {
          (SELECT COUNT(*)::int FROM user_library WHERE user_id = $1) AS drawings_count,
          (SELECT COUNT(*)::int FROM favorites WHERE user_id = $1) AS favorites_count,
          (SELECT COALESCE(SUM(like_count), 0)::int FROM posts WHERE user_id = $1) AS likes_count,
-         (SELECT COUNT(*)::int FROM user_follows WHERE following_id = $1) AS followers_count,
-         (SELECT COUNT(*)::int FROM user_follows WHERE follower_id = $1) AS following_count`,
+         (SELECT COUNT(*)::int FROM user_follows WHERE following_id = $1 AND status = 'accepted') AS followers_count,
+         (SELECT COUNT(*)::int FROM user_follows WHERE follower_id = $1 AND status = 'accepted') AS following_count`,
       [numUserId]
     );
     return rows[0];
@@ -239,8 +241,8 @@ async function getProfileCounts(userId) {
   const favoritesCount = (store.favorites || []).filter((f) => f.user_id === numUserId).length;
   const likesCount = posts.reduce((sum, p) => sum + (p.like_count || 0), 0);
   const follows = store.user_follows || [];
-  const followersCount = follows.filter((f) => f.following_id === numUserId).length;
-  const followingCount = follows.filter((f) => f.follower_id === numUserId).length;
+  const followersCount = follows.filter((f) => f.following_id === numUserId && (f.status || 'accepted') === 'accepted').length;
+  const followingCount = follows.filter((f) => f.follower_id === numUserId && (f.status || 'accepted') === 'accepted').length;
 
   return {
     posts_count: posts.length,

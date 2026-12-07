@@ -7,9 +7,11 @@ const MESSAGE_BY_TYPE = {
   comment_reply: 'replied to your comment',
   comment_like: 'liked your comment',
   follow: 'started following you',
+  follow_request: 'requested to follow you',
+  follow_accepted: 'accepted your follow request',
 };
 
-const LIKE_TYPES = new Set(['post_like', 'comment_like', 'follow']);
+const LIKE_TYPES = new Set(['post_like', 'comment_like', 'follow', 'follow_request', 'follow_accepted']);
 
 function ensureJsonCollections(store) {
   store.notifications = store.notifications || [];
@@ -24,12 +26,16 @@ function formatJsonNotification(notif, store) {
     ? (store.drawings || []).find((d) => d.id === notif.drawing_id)
     : null;
   const follows = store.user_follows || [];
-  const actorIsFollowing = follows.some(
+  const outgoingFollow = follows.find(
     (f) => f.follower_id === notif.recipient_id && f.following_id === notif.actor_id
   );
-  const actorIsFollowedBy = follows.some(
+  const incomingFollow = follows.find(
     (f) => f.follower_id === notif.actor_id && f.following_id === notif.recipient_id
   );
+  const actorFollowStatus = outgoingFollow ? outgoingFollow.status || 'accepted' : 'none';
+  const actorIsFollowing = actorFollowStatus === 'accepted';
+  const actorIsFollowedBy = Boolean(incomingFollow && (incomingFollow.status || 'accepted') === 'accepted');
+  const incomingFollowRequest = Boolean(incomingFollow && incomingFollow.status === 'pending');
 
   return {
     ...notif,
@@ -38,7 +44,9 @@ function formatJsonNotification(notif, store) {
     actor_username: actor ? actor.username || null : null,
     actor_avatar_url: actor ? actor.avatar_url : null,
     actor_is_following: actorIsFollowing,
+    actor_follow_status: actorFollowStatus,
     actor_is_followed_by: actorIsFollowedBy,
+    incoming_follow_request: incomingFollowRequest,
     post_image_url: post ? post.post_image_url : null,
     drawing_title: drawing ? drawing.title : null,
     drawing_thumbnail_url: drawing ? drawing.thumbnail_url : null,
@@ -50,7 +58,9 @@ function formatPgNotification(row) {
     ...row,
     message: MESSAGE_BY_TYPE[row.type] || 'interacted with your content',
     actor_is_following: Boolean(row.actor_is_following),
+    actor_follow_status: row.actor_follow_status || 'none',
     actor_is_followed_by: Boolean(row.actor_is_followed_by),
+    incoming_follow_request: Boolean(row.incoming_follow_request),
     is_read: Boolean(row.is_read),
   };
 }
@@ -196,12 +206,22 @@ async function listForUser(userId, { limit = 30, offset = 0, unreadOnly = false 
                 u.avatar_url AS actor_avatar_url,
                 EXISTS (
                   SELECT 1 FROM user_follows uf
-                  WHERE uf.follower_id = n.recipient_id AND uf.following_id = n.actor_id
+                  WHERE uf.follower_id = n.recipient_id AND uf.following_id = n.actor_id AND uf.status = 'accepted'
                 ) AS actor_is_following,
+                COALESCE(
+                  (SELECT uf.status FROM user_follows uf
+                   WHERE uf.follower_id = n.recipient_id AND uf.following_id = n.actor_id
+                   LIMIT 1),
+                  'none'
+                ) AS actor_follow_status,
                 EXISTS (
                   SELECT 1 FROM user_follows uf
-                  WHERE uf.follower_id = n.actor_id AND uf.following_id = n.recipient_id
+                  WHERE uf.follower_id = n.actor_id AND uf.following_id = n.recipient_id AND uf.status = 'accepted'
                 ) AS actor_is_followed_by,
+                EXISTS (
+                  SELECT 1 FROM user_follows uf
+                  WHERE uf.follower_id = n.actor_id AND uf.following_id = n.recipient_id AND uf.status = 'pending'
+                ) AS incoming_follow_request,
                 p.post_image_url AS post_image_url,
                 d.title AS drawing_title,
                 d.thumbnail_url AS drawing_thumbnail_url

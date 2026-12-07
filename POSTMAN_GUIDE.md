@@ -180,10 +180,10 @@ Delete your own post comment or reply.
 
 ## 6. Notifications (Instagram-style Activity Feed)
 
-Covers `post_like`, `post_comment`, `comment_reply`, `comment_like`, and `follow` events.
+Covers `post_like`, `post_comment`, `comment_reply`, `comment_like`, `follow`, `follow_request`, and `follow_accepted` events.
 
 ### `GET {{base_url}}/api/v1/user/notifications`
-List notifications with actor info (`actor_name`, `actor_username`, `actor_avatar_url`), `actor_is_following` (whether you already follow back), `actor_is_followed_by`, `message`, post/drawing metadata, and `unread_count`.
+List notifications with actor info (`actor_name`, `actor_username`, `actor_avatar_url`), `actor_is_following`, `actor_follow_status`, `actor_is_followed_by`, `incoming_follow_request` (shows Accept/Decline when `true`), `message`, post/drawing metadata, and `unread_count`.
 - **Headers**: `Authorization: Bearer {{token}}`
 - **Query** *(optional)*: `limit=30&offset=0&unread_only=true`
 
@@ -225,6 +225,7 @@ Update profile *(also supports `PUT`)*.
   - `name`: `Color Artist` *(1–60 chars, non-unique)*
   - `username`: `demo.artist_1` *(unique, 3–30 chars, lowercase `a-z`, `0-9`, `.`, `_`)*
   - `bio`: `Digital painter & mandala lover` *(max 150 chars; `""` or `null` clears it)*
+  - `is_private`: `true` or `false` *(optional; private accounts require follow request approval)*
   - `avatar`: *(File, optional)*
 
 ---
@@ -256,6 +257,19 @@ List a user's followers (each user includes `is_following` and `is_followed_by` 
 List users that `:id` is following.
 - **Headers** *(optional)*: `Authorization: Bearer {{token}}`
 - **Query** *(optional)*: `limit=30&offset=0`
+
+### `GET {{base_url}}/api/v1/user/users/follow-requests`
+List pending incoming follow requests for your private account.
+- **Headers**: `Authorization: Bearer {{token}}`
+- **Query** *(optional)*: `limit=30&offset=0`
+
+### `POST {{base_url}}/api/v1/user/users/:id/follow-request/accept`
+Accept a pending follow request from user `:id`. Converts it to an accepted follow and sends a `follow_accepted` notification to `:id`.
+- **Headers**: `Authorization: Bearer {{token}}`
+
+### `POST {{base_url}}/api/v1/user/users/:id/follow-request/decline`
+Decline a pending follow request from user `:id` and remove its `follow_request` notification.
+- **Headers**: `Authorization: Bearer {{token}}`
 
 ---
 

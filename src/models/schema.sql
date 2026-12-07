@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS users (
     role VARCHAR(20) NOT NULL DEFAULT 'user',
     avatar_url TEXT,
     bio TEXT,
+    is_private BOOLEAN NOT NULL DEFAULT false,
     is_pro BOOLEAN NOT NULL DEFAULT false,
     trial_ends_at TIMESTAMP,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -18,6 +19,7 @@ CREATE TABLE IF NOT EXISTS users (
 ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS username VARCHAR(30);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS bio TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS is_private BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS google_id VARCHAR(255) UNIQUE;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS auth_provider VARCHAR(30) NOT NULL DEFAULT 'local';
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_unique ON users (LOWER(username)) WHERE username IS NOT NULL;
@@ -138,7 +140,7 @@ CREATE TABLE IF NOT EXISTS notifications (
     id SERIAL PRIMARY KEY,
     recipient_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     actor_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    type VARCHAR(30) NOT NULL CHECK (type IN ('post_like', 'post_comment', 'comment_reply', 'comment_like', 'follow')),
+    type VARCHAR(30) NOT NULL CHECK (type IN ('post_like', 'post_comment', 'comment_reply', 'comment_like', 'follow', 'follow_request', 'follow_accepted')),
     post_id INT REFERENCES posts(id) ON DELETE CASCADE,
     drawing_id INT REFERENCES drawings(id) ON DELETE CASCADE,
     comment_id INT REFERENCES comments(id) ON DELETE CASCADE,
@@ -148,16 +150,19 @@ CREATE TABLE IF NOT EXISTS notifications (
 );
 
 ALTER TABLE notifications DROP CONSTRAINT IF EXISTS notifications_type_check;
-ALTER TABLE notifications ADD CONSTRAINT notifications_type_check CHECK (type IN ('post_like', 'post_comment', 'comment_reply', 'comment_like', 'follow'));
+ALTER TABLE notifications ADD CONSTRAINT notifications_type_check CHECK (type IN ('post_like', 'post_comment', 'comment_reply', 'comment_like', 'follow', 'follow_request', 'follow_accepted'));
 
 CREATE TABLE IF NOT EXISTS user_follows (
     id SERIAL PRIMARY KEY,
     follower_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     following_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    status VARCHAR(20) NOT NULL DEFAULT 'accepted' CHECK (status IN ('pending', 'accepted')),
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE (follower_id, following_id),
     CHECK (follower_id <> following_id)
 );
+
+ALTER TABLE user_follows ADD COLUMN IF NOT EXISTS status VARCHAR(20) NOT NULL DEFAULT 'accepted';
 
 CREATE TABLE IF NOT EXISTS post_likes (
     id SERIAL PRIMARY KEY,

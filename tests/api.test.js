@@ -1128,6 +1128,105 @@ describe('ART Canvas Draw Paint Color API', () => {
     );
   });
 
+  it('Private account follow requests: request notification, accept, follow_accepted, and decline', async () => {
+    const meProfile = await (
+      await fetch(`${baseUrl}/api/v1/user/profile`, {
+        headers: { Authorization: `Bearer ${userToken}` },
+      })
+    ).json();
+    const userId = meProfile.data.user.id;
+
+    // Make userToken private
+    const privRes = await fetch(`${baseUrl}/api/v1/user/profile`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({ is_private: true }),
+    });
+    assert.equal(privRes.status, 200);
+    assert.equal((await privRes.json()).data.user.is_private, true);
+
+    // Admin (id 1) sends follow request to private userToken
+    const reqRes = await fetch(`${baseUrl}/api/v1/user/users/${userId}/follow`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(reqRes.status, 200);
+    const reqBody = await reqRes.json();
+    assert.equal(reqBody.data.following, false);
+    assert.equal(reqBody.data.requested, true);
+    assert.equal(reqBody.data.follow_status, 'pending');
+    assert.equal(reqBody.data.followers_count, 0);
+
+    // userToken sees follow_request in notifications and in /follow-requests
+    const notifs = await (
+      await fetch(`${baseUrl}/api/v1/user/notifications`, {
+        headers: { Authorization: `Bearer ${userToken}` },
+      })
+    ).json();
+    const followReqNotif = notifs.data.notifications.find(
+      (n) => n.type === 'follow_request' && n.actor_id === 1
+    );
+    assert.ok(followReqNotif);
+    assert.equal(followReqNotif.message, 'requested to follow you');
+    assert.equal(followReqNotif.incoming_follow_request, true);
+
+    const pendingListRes = await fetch(`${baseUrl}/api/v1/user/users/follow-requests`, {
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    assert.equal(pendingListRes.status, 200);
+    const pendingListBody = await pendingListRes.json();
+    assert.equal(pendingListBody.data.total, 1);
+    assert.equal(pendingListBody.data.users[0].id, 1);
+
+    // userToken accepts follow request from admin (id 1)
+    const acceptRes = await fetch(`${baseUrl}/api/v1/user/users/1/follow-request/accept`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    assert.equal(acceptRes.status, 200);
+    assert.equal((await acceptRes.json()).data.accepted, true);
+
+    // Admin receives follow_accepted notification
+    const adminNotifs = await (
+      await fetch(`${baseUrl}/api/v1/user/notifications`, {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      })
+    ).json();
+    const acceptedNotif = adminNotifs.data.notifications.find(
+      (n) => n.type === 'follow_accepted' && n.actor_id === userId
+    );
+    assert.ok(acceptedNotif);
+    assert.equal(acceptedNotif.message, 'accepted your follow request');
+
+    // Clean up: admin unfollows & userToken switches back to public, test decline flow
+    await fetch(`${baseUrl}/api/v1/user/users/${userId}/follow`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    await fetch(`${baseUrl}/api/v1/user/users/${userId}/follow`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    const declineRes = await fetch(`${baseUrl}/api/v1/user/users/1/follow-request/decline`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    assert.equal(declineRes.status, 200);
+    assert.equal((await declineRes.json()).data.declined, true);
+
+    await fetch(`${baseUrl}/api/v1/user/profile`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userToken}`,
+      },
+      body: JSON.stringify({ is_private: false }),
+    });
+  });
+
   it('DELETE library item and admin drawing', async () => {
     const delLib = await fetch(`${baseUrl}/api/v1/user/library/${createdLibraryId}`, {
       method: 'DELETE',
