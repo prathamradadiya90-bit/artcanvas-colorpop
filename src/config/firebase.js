@@ -2,10 +2,12 @@ const fs = require('fs');
 const path = require('path');
 const { initializeApp, cert, getApps } = require('firebase-admin/app');
 const { getAuth } = require('firebase-admin/auth');
+const { getMessaging } = require('firebase-admin/messaging');
 const env = require('./env');
 const logger = require('../utils/logger');
 
 let firebaseAuth = null;
+let firebaseMessaging = null;
 
 function initFirebase() {
   if (firebaseAuth) return firebaseAuth;
@@ -44,6 +46,7 @@ function initFirebase() {
         : getApps()[0];
 
     firebaseAuth = getAuth(app);
+    firebaseMessaging = getMessaging(app);
     logger.info('Firebase Admin initialized');
     return firebaseAuth;
   } catch (err) {
@@ -56,5 +59,6 @@ initFirebase();
 
 module.exports = {
   getFirebaseAuth: () => firebaseAuth,
+  getFirebaseMessaging: () => firebaseMessaging,
   isFirebaseConfigured: () => Boolean(firebaseAuth),
 };

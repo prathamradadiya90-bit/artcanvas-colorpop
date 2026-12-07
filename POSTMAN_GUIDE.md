@@ -31,29 +31,38 @@ Google Sign-In via Firebase ID token.
 ## 3. Home, Categories & Drawings
 
 ### `GET {{base_url}}/api/v1/user/home`
-Home feed with categories, drawings, and Pro banner.
+Home feed with categories, drawings (each includes `is_favorite`), and Pro banner.
 - **Headers** *(optional)*: `Authorization: Bearer {{token}}`
-- **Query** *(optional)*: `timestamp=2026-12-02T09:00:00.000Z` *(returns `changed: false` if unchanged)*
+- **Query** *(optional)*: `timestamp=2026-12-02T09:00:00.000Z` *(returns `changed: false` if unchanged)*, `limit=6` *(drawings per category)*
 
 ### `GET {{base_url}}/api/v1/user/home/timestamp`
 Lightweight catalog timestamp check.
 
+### `GET {{base_url}}/api/v1/user/categories`
+List all active categories *(alias: `GET {{base_url}}/api/v1/user/drawings/categories`)*.
+- **Query** *(optional)*: `fields=minimal` *(ID & name only)*, `timestamp=...`
+
 ### `GET {{base_url}}/api/v1/user/drawings/categories`
 List all active categories.
-- **Query** *(optional)*: `fields=minimal` *(ID & name only)*
+- **Query** *(optional)*: `fields=minimal` *(ID & name only)*, `timestamp=...`
 
 ### `GET {{base_url}}/api/v1/user/drawings/trending`
-Trending drawings sorted by likes & views. Includes `comments_count` and `recent_comments`.
+Trending drawings sorted by likes & views. Includes `is_favorite`, `comments_count`, and `recent_comments`.
 - **Headers** *(optional)*: `Authorization: Bearer {{token}}`
 - **Query** *(optional)*: `limit=20`
 
+### `GET {{base_url}}/api/v1/user/drawings/suggestions`
+"Other drawings you might enjoy" — suggests active drawings excluding the current drawing, prioritizing the same category, with `is_favorite`.
+- **Headers** *(optional)*: `Authorization: Bearer {{token}}`
+- **Query** *(optional)*: `exclude_drawing_id=1&category_id=1&limit=10&offset=0` *(also accepts `drawing_id` instead of `exclude_drawing_id`)*
+
 ### `GET {{base_url}}/api/v1/user/drawings`
-Filter & search drawings.
+Filter & search drawings (each includes `is_favorite`).
 - **Headers** *(optional)*: `Authorization: Bearer {{token}}`
 - **Query** *(optional)*: `category_id=1&search=Moon&is_pro=false&sort=latest&limit=30&offset=0`
 
 ### `GET {{base_url}}/api/v1/user/drawings/:id`
-Single drawing detail (`line_art_url`, `reference_image_url`, `thumbnail_url`, `comments_count`, `recent_comments`) + `recommended_posts`.
+Single drawing detail (`line_art_url`, `reference_image_url`, `thumbnail_url`, `is_favorite`, `comments_count`, `recent_comments`) + `recommended_posts`.
 - **Headers** *(optional)*: `Authorization: Bearer {{token}}`
 
 ### `GET {{base_url}}/api/v1/user/drawings/:id/recommended`
@@ -108,14 +117,14 @@ Delete your own drawing comment or reply.
 ## 5. Community Posts, Recreate, Likes & Comments
 
 ### `POST {{base_url}}/api/v1/user/posts`
-Publish colored artwork or drawing timelapse to the public feed (from a template `drawing_id`, a custom `reference_image` / `reference_image_url`, or `library_id`). Returns `drawing_id`, `reference_image_url`, `has_timelapse`, `timelapse_video_url`, `media_type`, and `drawing` details.
+Publish colored artwork or drawing timelapse to the public feed (from a template `drawing_id`, a custom `reference_image` / `reference_image_url`, `library_id`, or **pure freehand** without any template/reference). Returns `drawing_id`, `reference_image_url`, `is_custom_reference`, `is_freehand`, `has_timelapse`, `timelapse_video_url`, `media_type`, and `drawing` details (`null` for freehand).
 - **Headers**: `Authorization: Bearer {{token}}`
 - **Body (`form-data` or raw JSON)**:
-  - `drawing_id`: `1` *(optional if `reference_image` / `reference_image_url` / `library_id` is sent)*
+  - `drawing_id`: `1` *(optional)*
   - `library_id`: `1` *(optional; pulls `drawing_id` or `reference_image_url` from your library)*
   - `reference_image`: *(File)* **or** `reference_image_url`: `https://example.com/ref.png` *(optional)*
-  - `caption`: `My Moon Glow coloring!` *(optional)*
-  - `post_image`: *(File)* **or** `post_image_url`: `https://example.com/my-art.png` *(for video posts, this is the last/final frame cover image)*
+  - `caption`: `My Moon Glow coloring!` *(optional; **max 200 characters**, returns `400` if longer)*
+  - `post_image`: *(File)* **or** `post_image_url`: `https://example.com/my-art.png` *(required; for video posts, this is the last/final frame cover image)*
   - `include_timelapse`: `true` or `false` *(toggle button: when `true`, `timelapse_video` or `timelapse_video_url` is required; when `false`, video is omitted)*
   - `timelapse_video`: *(Video file: MP4, MOV, WEBM, M4V, 3GP, max 50 MB)* **or** `timelapse_video_url`: `https://example.com/timelapse.mp4`
   - `colors_used`: `["#5B3A29", "#0E2F44"]` *(optional array or comma-separated hex colors for card palette strip)*
@@ -179,7 +188,7 @@ List top-level comments on a post (each includes `likes_count`, `replies_count`,
 - **Query** *(optional)*: `limit=30&offset=0`
 
 ### `POST {{base_url}}/api/v1/user/posts/:id/comments`
-Add a comment on a post (pass optional `parent_comment_id` to reply).
+Add a comment on a post — or pass `parent_comment_id` (root comment ID **or** an existing reply ID to reply to a reply; 1-level Instagram thread).
 - **Headers**: `Authorization: Bearer {{token}}`, `Content-Type: application/json`
 - **Body (raw JSON)**:
 ```json
@@ -187,14 +196,15 @@ Add a comment on a post (pass optional `parent_comment_id` to reply).
   "content": "Great coloring!"
 }
 ```
+*(Or `{ "content": "@demo_artist Thanks!", "parent_comment_id": 2 }` to reply to a comment/reply.)*
 
 ### `GET {{base_url}}/api/v1/user/posts/:id/comments/:commentId/replies`
-List all replies for a post comment chronologically.
+List all replies for a root comment chronologically.
 - **Headers** *(optional)*: `Authorization: Bearer {{token}}`
 - **Query** *(optional)*: `limit=30&offset=0`
 
 ### `POST {{base_url}}/api/v1/user/posts/:id/comments/:commentId/replies`
-Reply to a post comment (1-level Instagram thread).
+Reply to a post comment **or reply to an existing reply** (`:commentId` can be either the root comment ID or a reply ID; flattens 1-level Instagram-style under the root comment and notifies the target reply's author).
 - **Headers**: `Authorization: Bearer {{token}}`, `Content-Type: application/json`
 - **Body (raw JSON)**:
 ```json
@@ -239,6 +249,27 @@ Mark all unread notifications as read *(or pass `{ "notification_id": 1 }` to ma
 ### `PATCH {{base_url}}/api/v1/user/notifications/:id/read`
 Mark a single notification as read.
 - **Headers**: `Authorization: Bearer {{token}}`
+
+### `POST {{base_url}}/api/v1/user/devices`
+Register or refresh an FCM device token for Firebase push notifications (covers all 7 types: `post_like`, `comment_like`, `post_comment`, `comment_reply`, `follow`, `follow_request`, `follow_accepted`).
+- **Headers**: `Authorization: Bearer {{token}}`, `Content-Type: application/json`
+- **Body (raw JSON)**:
+```json
+{
+  "token": "<fcm_token>",
+  "platform": "android"
+}
+```
+
+### `DELETE {{base_url}}/api/v1/user/devices`
+Unregister an FCM device token on logout.
+- **Headers**: `Authorization: Bearer {{token}}`, `Content-Type: application/json`
+- **Body (raw JSON)**:
+```json
+{
+  "token": "<fcm_token>"
+}
+```
 
 ---
 
@@ -321,7 +352,7 @@ Decline a pending follow request from user `:id` and remove its `follow_request`
 
 ---
 
-## 8. Favorites
+## 9. Favorites
 
 ### `GET {{base_url}}/api/v1/user/favorites`
 List user's favorite drawings.
@@ -349,14 +380,18 @@ Toggle favorite status for a drawing.
 
 ---
 
-## 9. User Library (Private Saved Drawings)
+## 10. User Library (Private Saved Drawings)
 
 ### `GET {{base_url}}/api/v1/user/library`
-List user's saved artworks.
+List user's saved artworks (template, custom reference, and freehand drawings).
+- **Headers**: `Authorization: Bearer {{token}}`
+
+### `GET {{base_url}}/api/v1/user/library/:id`
+Get a single saved library item by ID (used when tapping **Brush** to re-edit on the Saved screen).
 - **Headers**: `Authorization: Bearer {{token}}`
 
 ### `POST {{base_url}}/api/v1/user/library`
-Save or update drawing progress for a template `drawing_id` *(or pass `reference_image_url` without `drawing_id` for a custom reference drawing)*.
+Save or update drawing progress for a template `drawing_id` *(if `drawing_id` is omitted, automatically routes to custom reference / freehand save)*.
 - **Headers**: `Authorization: Bearer {{token}}`
 - **Body (`form-data` or raw JSON)**:
 ```json
@@ -372,13 +407,13 @@ Save or update drawing progress for a template `drawing_id` *(or pass `reference
 *(Or upload a file field named `colored_image` via `form-data`.)*
 
 ### `POST {{base_url}}/api/v1/user/library/reference`
-Select a custom image to use as a reference and draw it (or update progress by passing `library_id`).
+Save or update a **custom reference** drawing OR a **pure freehand** drawing (pass `library_id` to update existing).
 - **Headers**: `Authorization: Bearer {{token}}`
 - **Body (`form-data` or raw JSON)**:
-  - `title`: `My Pet Dog Sketch` *(optional)*
-  - `reference_image`: *(File)* **or** `reference_image_url`: `https://example.com/ref.png` *(required when creating)*
+  - `title`: `My Pet Dog Sketch` *(optional; defaults to `"Custom Reference"` or `"Freehand Drawing"`)*
+  - `reference_image`: *(File)* **or** `reference_image_url`: `https://example.com/ref.png` *(optional — omit for pure freehand)*
   - `library_id`: `1` *(optional; pass when updating progress)*
-  - `colored_image`: *(File)* **or** `colored_image_url`: `https://example.com/drawn.png` *(optional)*
+  - `colored_image`: *(File)* **or** `colored_image_url`: `https://example.com/drawn.png` *(optional; required with `fill_data` if no `reference_image`)*
   - `fill_data`: `{ "strokes": 12 }` *(optional)*
   - `is_completed`: `true` *(optional)*
 
@@ -388,7 +423,7 @@ Delete a saved drawing from library.
 
 ---
 
-## 10. Subscriptions (ART Canvas Pro)
+## 11. Subscriptions (ART Canvas Pro)
 
 ### `GET {{base_url}}/api/v1/user/subscription/plans`
 List available Pro plans.
@@ -413,7 +448,7 @@ Subscribe to a Pro plan.
 
 ---
 
-## 11. Admin APIs
+## 12. Admin APIs
 
 ### `POST {{base_url}}/api/v1/admin/auth/login`
 Admin login.
@@ -447,23 +482,40 @@ Create a category.
 
 ### `PATCH {{base_url}}/api/v1/admin/categories/:id`
 Update a category.
-- **Headers**: `Authorization: Bearer {{admin_token}}`
+- **Headers**: `Authorization: Bearer {{admin_token}}`, `Content-Type: application/json`
+- **Body (raw JSON, any fields)**:
+```json
+{
+  "name": "Mandala",
+  "display_order": 4,
+  "is_active": true
+}
+```
 
 ### `DELETE {{base_url}}/api/v1/admin/categories/:id`
 Delete a category.
 - **Headers**: `Authorization: Bearer {{admin_token}}`
 
 ### `GET {{base_url}}/api/v1/admin/drawings`
-List all drawings *(Admin)*.
+List all drawings *(Admin, includes inactive)*.
 - **Headers**: `Authorization: Bearer {{admin_token}}`
+- **Query** *(optional)*: `category_id=1&search=Sunflower&limit=100&offset=0`
 
 ### `POST {{base_url}}/api/v1/admin/drawings`
-Create a drawing (`form-data`: `title`, `category_id`, `is_pro`, `line_art`, `reference_image`, `thumbnail` files — or `*_url` fields).
+Create a drawing (`form-data`: `title`, `category_id`, `is_pro`, `line_art` file, `reference_image` file, optional `thumbnail` file — or `line_art_url`, `reference_image_url`, `thumbnail_url` in JSON).
 - **Headers**: `Authorization: Bearer {{admin_token}}`
 
 ### `PATCH {{base_url}}/api/v1/admin/drawings/:id`
-Update a drawing.
+Update a drawing (`form-data` or raw JSON). If `reference_image` / `reference_image_url` is updated without sending `thumbnail`, `thumbnail_url` automatically syncs when the old thumbnail was missing, equal to the old reference, or an old `/uploads/...` path.
 - **Headers**: `Authorization: Bearer {{admin_token}}`
+- **Body (`form-data` or raw JSON, all optional)**:
+  - `title`: `Sunflower Updated`
+  - `category_id`: `12`
+  - `is_pro`: `false`
+  - `is_active`: `true`
+  - `line_art`: *(File)* or `line_art_url`
+  - `reference_image`: *(File)* or `reference_image_url`
+  - `thumbnail`: *(File)* or `thumbnail_url`
 
 ### `DELETE {{base_url}}/api/v1/admin/drawings/:id`
 Delete a drawing.

@@ -1,5 +1,6 @@
 const db = require('../config/db');
 const { parsePositiveInt, parsePagination } = require('../utils/params');
+const { sendNotificationPush } = require('../utils/pushNotifications');
 
 const MESSAGE_BY_TYPE = {
   post_like: 'liked your post',
@@ -65,6 +66,16 @@ function formatPgNotification(row) {
   };
 }
 
+async function resolveActorName(actorId) {
+  const numActor = Number(actorId);
+  if (db.getMode() === 'postgres') {
+    const { rows } = await db.getPool().query('SELECT name FROM users WHERE id = $1', [numActor]);
+    return rows[0] ? rows[0].name : 'Someone';
+  }
+  const user = (db.getJsonStore().users || []).find((u) => u.id === numActor);
+  return user ? user.name : 'Someone';
+}
+
 async function createNotification({
   recipientId,
   actorId,
@@ -102,6 +113,7 @@ async function createNotification({
            RETURNING *`,
           [existing.rows[0].id, trimmedPreview]
         );
+        await sendNotificationPush({ notification: rows[0], resolveActorName });
         return rows[0];
       }
     }
@@ -112,6 +124,7 @@ async function createNotification({
        RETURNING *`,
       [numRecipient, numActor, type, numPostId, numDrawingId, numCommentId, trimmedPreview]
     );
+    await sendNotificationPush({ notification: rows[0], resolveActorName });
     return rows[0];
   }
 
@@ -133,6 +146,7 @@ async function createNotification({
       existing.created_at = now;
       if (trimmedPreview) existing.preview_text = trimmedPreview;
       db.saveJsonStore();
+      await sendNotificationPush({ notification: existing, resolveActorName });
       return existing;
     }
   }
@@ -152,6 +166,7 @@ async function createNotification({
   };
   store.notifications.push(notif);
   db.saveJsonStore();
+  await sendNotificationPush({ notification: notif, resolveActorName });
   return notif;
 }
 

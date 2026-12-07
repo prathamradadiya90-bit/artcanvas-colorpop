@@ -9,6 +9,7 @@ const postRoutes = require('./postRoutes');
 const favoriteRoutes = require('./favoriteRoutes');
 const notificationRoutes = require('./notificationRoutes');
 const followRoutes = require('./followRoutes');
+const deviceRoutes = require('./deviceRoutes');
 const drawingController = require('../../controllers/user/drawingController');
 
 const router = express.Router();
@@ -24,5 +25,6 @@ router.use('/posts', postRoutes);
 router.use('/favorites', favoriteRoutes);
 router.use('/notifications', notificationRoutes);
 router.use('/users', followRoutes);
+router.use('/devices', deviceRoutes);
 
 module.exports = router;

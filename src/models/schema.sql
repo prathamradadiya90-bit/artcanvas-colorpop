@@ -209,6 +209,17 @@ CREATE TABLE IF NOT EXISTS favorites (
     UNIQUE (user_id, drawing_id)
 );
 
+CREATE TABLE IF NOT EXISTS user_devices (
+    id SERIAL PRIMARY KEY,
+    user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token TEXT NOT NULL UNIQUE,
+    platform VARCHAR(20) NOT NULL DEFAULT 'android' CHECK (platform IN ('android', 'ios', 'web')),
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_devices_user ON user_devices (user_id);
+
 CREATE INDEX IF NOT EXISTS idx_drawings_category ON drawings (category_id);
 CREATE INDEX IF NOT EXISTS idx_drawings_trending ON drawings (likes_count DESC, views_count DESC);
 CREATE INDEX IF NOT EXISTS idx_posts_drawing_popular ON posts (drawing_id, like_count DESC, created_at DESC);
