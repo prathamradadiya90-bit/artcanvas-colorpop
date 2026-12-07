@@ -6,6 +6,7 @@ const logger = require('../utils/logger');
 const { createSeedState } = require('../models/seedData');
 
 const JSON_DB_PATH = path.resolve(process.cwd(), 'data', 'db.json');
+const SCHEMA_PATH = path.resolve(__dirname, '..', 'models', 'schema.sql');
 
 let pool = null;
 let activeMode = env.db.mode === 'json' ? 'json' : 'postgres';
@@ -31,7 +32,14 @@ function saveJsonStore() {
   fs.writeFileSync(JSON_DB_PATH, JSON.stringify(jsonState, null, 2));
 }
 
-async function initConnection() {
+async function runSchemaMigrations(targetPool = pool) {
+  if (!targetPool) return;
+  const schemaSql = fs.readFileSync(SCHEMA_PATH, 'utf8');
+  await targetPool.query(schemaSql);
+  logger.info('PostgreSQL schema verified/migrated');
+}
+
+async function initConnection({ runMigrations = true } = {}) {
   if (env.db.mode === 'json') {
     activeMode = 'json';
     loadJsonStore();
@@ -76,6 +84,11 @@ async function initConnection() {
       throw err;
     }
   }
+
+  if (activeMode === 'postgres' && runMigrations) {
+    await runSchemaMigrations(pool);
+  }
+
   return activeMode;
 }
 
@@ -99,6 +112,7 @@ function resetJsonStore() {
 
 module.exports = {
   initConnection,
+  runSchemaMigrations,
   getMode,
   getPool,
   getJsonStore,
